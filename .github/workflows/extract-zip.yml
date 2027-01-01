@@ -1,0 +1,36 @@
+name: Auto Extract Here
+
+on:
+  push:
+    paths:
+      - '**/*.zip'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  extract:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Extract ZIP Here
+        run: |
+          find . -name "*.zip" -not -path "./.git/*" -print0 |
+          while IFS= read -r -d '' file; do
+            folder=$(dirname "$file")
+            unzip -o "$file" -d "$folder"
+          done
+
+      - name: Save Extracted Files
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add .
+          if ! git diff --cached --quiet; then
+            git commit -m "Auto Extract Here"
+            git push
+          fi
