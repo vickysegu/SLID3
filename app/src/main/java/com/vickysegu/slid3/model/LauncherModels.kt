@@ -17,7 +17,7 @@ data class AppEntry(
     val packageName: String,
     val activityName: String,
     val label: String,
-    val category: String = "LAINNYA"
+    val category: String = "UTILITAS"
 )
 
 @Immutable
@@ -56,6 +56,8 @@ data class MediaTrackState(
     val artist: String = "Buka Spotify / YouTube Music",
     val isPlaying: Boolean = false,
     val progressFraction: Float = 0f,
+    val positionMs: Long = 0L,
+    val durationMs: Long = 0L,
     val albumArt: ImageBitmap? = null,
     val packageName: String = "",
     val hasActiveSession: Boolean = false
@@ -72,7 +74,7 @@ data class ThemePreset(
     val navyHex: Long,
     val bgMode: BgStyleMode = BgStyleMode.GRID,
     val scanlineAlpha: Float = 0.14f,
-    val cornerRadiusDp: Float = 12f,
+    val cornerRadiusDp: Float = 10f,
     val iconStyle: IconStyleMode = IconStyleMode.ORIGINAL,
     val fontMode: FontStyleMode = FontStyleMode.Y2K,
     val gridCols: Int = 4
@@ -87,11 +89,12 @@ data class LauncherStateData(
     val navyHex: Long = 0xFF090E2B,
     val scanlineAlpha: Float = 0.14f,
     val hardShadowDp: Float = 4f,
-    val cornerRadiusDp: Float = 12f,
+    val cornerRadiusDp: Float = 10f,
     val bgMode: BgStyleMode = BgStyleMode.GRID,
     val iconStyle: IconStyleMode = IconStyleMode.ORIGINAL,
     val fontMode: FontStyleMode = FontStyleMode.Y2K,
     val iconPackPackage: String = "",
+    val customIcons: Map<String, String> = emptyMap(),
     val wallpaperUri: String = "",
     val vectorWallpaper: String = "",
     val wallpaperMode: WallpaperMode = WallpaperMode.DUOTONE,
@@ -103,7 +106,10 @@ data class LauncherStateData(
     val pinnedNotifApps: Set<String> = emptySet(),
     val mutedNotifApps: Set<String> = emptySet(),
     val categoryOverrides: Map<String, String> = emptyMap(),
-    val customCategories: List<String> = listOf("KOMUNIKASI", "MEDIA", "KREATIF", "PRODUKTIVITAS", "LAINNYA"),
+    val customCategories: List<String> = listOf(
+        "KOMUNIKASI", "MEDIA", "GAME", "KREATIF", "PRODUKTIVITAS", "KEUANGAN", "UTILITAS", "LAINNYA"
+    ),
+    val categoryIcons: Map<String, String> = emptyMap(),
     val allAppsMode: AllAppsMode = AllAppsMode.LIST,
     val gridCols: Int = 4,
     val leftHanded: Boolean = false,
@@ -155,7 +161,7 @@ object Slid3Presets {
             accent2Hex = 0xFF38BDF8,
             navyHex = 0xFF151A48,
             bgMode = BgStyleMode.GRID,
-            scanlineAlpha = 0.22f,
+            scanlineAlpha = 0.25f,
             cornerRadiusDp = 10f,
             iconStyle = IconStyleMode.ORIGINAL,
             fontMode = FontStyleMode.Y2K
@@ -197,7 +203,7 @@ object Slid3Presets {
             accent2Hex = 0xFFC8FF2E,
             navyHex = 0xFF000000,
             bgMode = BgStyleMode.AMOLED,
-            scanlineAlpha = 0.12f,
+            scanlineAlpha = 0.15f,
             cornerRadiusDp = 8f,
             iconStyle = IconStyleMode.MONO,
             fontMode = FontStyleMode.MONO
@@ -211,7 +217,7 @@ object Slid3Presets {
             accent2Hex = 0xFFFB923C,
             navyHex = 0xFF151A48,
             bgMode = BgStyleMode.DUOTONE,
-            scanlineAlpha = 0.18f,
+            scanlineAlpha = 0.20f,
             cornerRadiusDp = 8f,
             iconStyle = IconStyleMode.OUTLINE,
             fontMode = FontStyleMode.Y2K,

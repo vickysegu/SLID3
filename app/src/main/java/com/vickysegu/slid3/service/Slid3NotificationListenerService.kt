@@ -12,7 +12,10 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+import java.util.concurrent.ConcurrentHashMap
+
 class Slid3NotificationListenerService : NotificationListenerService() {
+    private val appLabelCache = ConcurrentHashMap<String, String>()
 
     override fun onListenerConnected() {
         super.onListenerConnected()
@@ -23,6 +26,11 @@ class Slid3NotificationListenerService : NotificationListenerService() {
     override fun onListenerDisconnected() {
         super.onListenerDisconnected()
         if (instance === this) instance = null
+    }
+
+    override fun onDestroy() {
+        if (instance === this) instance = null
+        super.onDestroy()
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
@@ -42,11 +50,19 @@ class Slid3NotificationListenerService : NotificationListenerService() {
             .mapNotNull { sbn ->
                 val extras = sbn.notification.extras ?: return@mapNotNull null
                 val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.trim().orEmpty()
-                val text = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString()?.trim().orEmpty()
+                val rawText = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString()?.trim().orEmpty()
+                val bigText = extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString()?.trim().orEmpty()
+                val textLines = extras.getCharSequenceArray(Notification.EXTRA_TEXT_LINES)
+                    ?.mapNotNull { it?.toString()?.trim()?.takeIf { s -> s.isNotEmpty() } }
+                    ?.lastOrNull()
+                    .orEmpty()
+                val text = rawText.ifEmpty { bigText.ifEmpty { textLines } }
                 if (title.isEmpty() && text.isEmpty()) return@mapNotNull null
-                val appName = runCatching {
-                    pm.getApplicationLabel(pm.getApplicationInfo(sbn.packageName, 0)).toString()
-                }.getOrDefault(sbn.packageName)
+                val appName = appLabelCache.getOrPut(sbn.packageName) {
+                    runCatching {
+                        pm.getApplicationLabel(pm.getApplicationInfo(sbn.packageName, 0)).toString()
+                    }.getOrDefault(sbn.packageName)
+                }
 
                 val replyAction = sbn.notification.actions?.firstOrNull { act ->
                     act.remoteInputs?.isNotEmpty() == true

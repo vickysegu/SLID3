@@ -17,6 +17,7 @@ import com.vickysegu.slid3.model.FontStyleMode
 import com.vickysegu.slid3.model.LauncherStateData
 
 val ChakraPetchFontFamily = FontFamily(
+    Font(R.font.chakra_petch_medium, FontWeight.Normal, FontStyle.Normal),
     Font(R.font.chakra_petch_medium, FontWeight.Medium, FontStyle.Normal),
     Font(R.font.chakra_petch_semibold, FontWeight.SemiBold, FontStyle.Normal),
     Font(R.font.chakra_petch_semibold_italic, FontWeight.SemiBold, FontStyle.Italic),
@@ -58,7 +59,7 @@ val LocalSlid3Palette = staticCompositionLocalOf {
         ink = Color(0xFF070A1D),
         cyan = Color(0xFFC8FF2E),
         hardShadowDp = 4f,
-        cornerRadiusDp = 12f,
+        cornerRadiusDp = 10f,
         scanlineAlpha = 0.14f,
         displayFont = ChakraPetchFontFamily,
         bodyFont = FontFamily.SansSerif
@@ -114,9 +115,19 @@ fun Slid3LauncherTheme(
         onSurface = Color.White
     )
 
+    val baseTypography = MaterialTheme.typography
+    val typography = baseTypography.copy(
+        displayLarge = baseTypography.displayLarge.copy(fontFamily = displayFamily),
+        headlineMedium = baseTypography.headlineMedium.copy(fontFamily = displayFamily),
+        titleLarge = baseTypography.titleLarge.copy(fontFamily = displayFamily),
+        titleMedium = baseTypography.titleMedium.copy(fontFamily = displayFamily),
+        labelLarge = baseTypography.labelLarge.copy(fontFamily = displayFamily)
+    )
+
     CompositionLocalProvider(LocalSlid3Palette provides tokens) {
         MaterialTheme(
             colorScheme = colors,
+            typography = typography,
             content = content
         )
     }

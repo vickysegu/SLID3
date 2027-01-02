@@ -65,10 +65,17 @@ class MediaControlManager(private val context: Context) {
             artist = artist,
             isPlaying = playing,
             progressFraction = progress,
+            positionMs = pos,
+            durationMs = duration,
             albumArt = artBmp,
             packageName = ctrl.packageName,
             hasActiveSession = true
         )
+    }
+
+    fun seekTo(positionMs: Long) {
+        val ctrl = getActiveController() ?: return
+        runCatching { ctrl.transportControls.seekTo(positionMs.coerceAtLeast(0L)) }
     }
 
     fun togglePlayPause() {

@@ -1,28 +1,46 @@
 package com.vickysegu.slid3.ui.components
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.GenericShape
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.ChatBubbleOutline
+import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.GridView
+import androidx.compose.material.icons.rounded.MenuBook
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.SportsEsports
+import androidx.compose.material.icons.rounded.StarOutline
 import androidx.compose.material.icons.rounded.WorkOutline
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -36,7 +54,9 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.vickysegu.slid3.model.BgStyleMode
@@ -90,7 +110,6 @@ fun Slid3StripedBackdrop(
                 )
             }
             BgStyleMode.GRID -> {
-                // Authentic BRC 3dp horizontal striped midnight-navy canvas + subtle cobalt radial glow
                 drawRect(pal.navyBg)
                 val stripeLight = lerpColor(pal.navyBg, Color.White, 0.065f)
                 val stripeH = 3.dp.toPx()
@@ -112,7 +131,6 @@ fun Slid3StripedBackdrop(
             }
         }
 
-        // CRT scanlines controlled by user slider
         if (pal.scanlineAlpha > 0.01f) {
             val scanColor = Color.Black.copy(alpha = (pal.scanlineAlpha * 0.55f).coerceIn(0f, 0.22f))
             val step = 4.dp.toPx()
@@ -127,8 +145,13 @@ fun Slid3StripedBackdrop(
 }
 
 /**
- * 1:1 Built-in HTML Vector Wallpapers: "shibuya", "dreamcast" (STRIPES), "cybergrid" (RADAR)
- * with exact Scrim / Duotone / +Grid treatments matching HTML #brc-wallpaper-layer.
+ * 6 Built-in SLID3 Vector Wallpapers:
+ * 1. shibuya  (HTML Shibuya Diagonal Poster)
+ * 2. dreamcast (HTML Stripes + Concentric Rings)
+ * 3. cybergrid (HTML Radar Triangle + Grid)
+ * 4. tokyo    (Perspective Cyber Horizon Grid)
+ * 5. sunset   (Y2K Retro Sunburst + Diagonal Blades)
+ * 6. pulse    (Minimal Tech Blueprint Concentric Crosshair)
  */
 @Composable
 fun Slid3VectorWallpaper(
@@ -143,13 +166,14 @@ fun Slid3VectorWallpaper(
         val h = size.height
         val sx = w / 600f
         val sy = h / 1000f
+        val isDuo = wallMode == WallpaperMode.DUOTONE
 
         when (kind) {
             "shibuya" -> {
-                drawRect(if (wallMode == WallpaperMode.DUOTONE) pal.navyDeep else Color(0xFF151A48))
-                val c1 = if (wallMode == WallpaperMode.DUOTONE) pal.cobalt else Color(0xFF2E53A8)
-                val c2 = if (wallMode == WallpaperMode.DUOTONE) pal.orange else Color(0xFFE86A28)
-                val c3 = if (wallMode == WallpaperMode.DUOTONE) pal.accent2 else Color(0xFF38BDF8)
+                drawRect(if (isDuo) pal.navyDeep else Color(0xFF151A48))
+                val c1 = if (isDuo) pal.cobalt else Color(0xFF2E53A8)
+                val c2 = if (isDuo) pal.orange else Color(0xFFE86A28)
+                val c3 = if (isDuo) pal.accent2 else Color(0xFF38BDF8)
 
                 drawPath(Path().apply {
                     moveTo(0f, 0f); lineTo(w, 0f); lineTo(w, 320f * sy); lineTo(0f, 520f * sy); close()
@@ -167,10 +191,10 @@ fun Slid3VectorWallpaper(
             }
 
             "dreamcast" -> {
-                drawRect(if (wallMode == WallpaperMode.DUOTONE) pal.navyDeep else Color(0xFF0F172A))
-                val c1 = if (wallMode == WallpaperMode.DUOTONE) pal.cobalt else Color(0xFF334155)
-                val c2 = if (wallMode == WallpaperMode.DUOTONE) pal.orange else Color(0xFFFF5A1F)
-                val c3 = if (wallMode == WallpaperMode.DUOTONE) pal.accent2 else Color(0xFF38BDF8)
+                drawRect(if (isDuo) pal.navyDeep else Color(0xFF0F172A))
+                val c1 = if (isDuo) pal.cobalt else Color(0xFF334155)
+                val c2 = if (isDuo) pal.orange else Color(0xFFFF5A1F)
+                val c3 = if (isDuo) pal.accent2 else Color(0xFF38BDF8)
 
                 drawPath(Path().apply {
                     moveTo(-50f * sx, 180f * sy); lineTo(650f * sx, -20f * sy); lineTo(650f * sx, 120f * sy); lineTo(-50f * sx, 320f * sy); close()
@@ -185,12 +209,11 @@ fun Slid3VectorWallpaper(
                 drawCircle(c3, radius = 95f * sx, center = Offset(300f * sx, 680f * sy), style = Stroke(width = 14f * sx))
             }
 
-            else -> {
-                // cybergrid / RADAR
-                drawRect(if (wallMode == WallpaperMode.DUOTONE) pal.navyDeep else Color(0xFF0B1F2A))
-                val gridC = (if (wallMode == WallpaperMode.DUOTONE) pal.cobalt else Color(0xFF14B8A6)).copy(alpha = 0.55f)
-                val limeC = if (wallMode == WallpaperMode.DUOTONE) pal.accent2 else Color(0xFFA3E635)
-                val fillC = if (wallMode == WallpaperMode.DUOTONE) pal.cobalt else Color(0xFF0F766E)
+            "cybergrid" -> {
+                drawRect(if (isDuo) pal.navyDeep else Color(0xFF0B1F2A))
+                val gridC = (if (isDuo) pal.cobalt else Color(0xFF14B8A6)).copy(alpha = 0.55f)
+                val limeC = if (isDuo) pal.accent2 else Color(0xFFA3E635)
+                val fillC = if (isDuo) pal.cobalt else Color(0xFF0F766E)
                 for (yStep in listOf(200f, 400f, 600f, 800f)) {
                     drawLine(gridC, Offset(0f, yStep * sy), Offset(w, yStep * sy), 2f * sx)
                 }
@@ -204,6 +227,74 @@ fun Slid3VectorWallpaper(
                     moveTo(300f * sx, 260f * sy); lineTo(430f * sx, 480f * sy); lineTo(170f * sx, 480f * sy); close()
                 }, fillC)
                 drawRect(limeC, topLeft = Offset(0f, 880f * sy), size = Size(w, 40f * sy))
+            }
+
+            "tokyo" -> {
+                // Perspective horizon cyber grid
+                drawRect(if (isDuo) pal.navyDeep else Color(0xFF080D24))
+                val horizonY = h * 0.52f
+                val c1 = if (isDuo) pal.cobalt else Color(0xFF2563EB)
+                val c2 = if (isDuo) pal.orange else Color(0xFFFF5A1F)
+                val c3 = if (isDuo) pal.accent2 else Color(0xFF38BDF8)
+
+                drawRect(
+                    brush = Brush.verticalGradient(listOf(c1.copy(alpha = 0.55f), Color.Transparent)),
+                    topLeft = Offset.Zero,
+                    size = Size(w, horizonY)
+                )
+                drawLine(c2, Offset(0f, horizonY), Offset(w, horizonY), 3.dp.toPx())
+                // Perspective rays below horizon
+                val cx = w * 0.5f
+                for (i in -6..6) {
+                    drawLine(c3.copy(alpha = 0.45f), Offset(cx, horizonY), Offset(cx + i * w * 0.24f, h), 1.5.dp.toPx())
+                }
+                var hy = horizonY + 24f * sy
+                var step = 22f * sy
+                while (hy < h) {
+                    drawLine(c3.copy(alpha = 0.35f), Offset(0f, hy), Offset(w, hy), 1.5.dp.toPx())
+                    hy += step
+                    step *= 1.28f
+                }
+            }
+
+            "sunset" -> {
+                // Y2K Retro Sunburst + Diagonal Blades
+                drawRect(if (isDuo) pal.navyDeep else Color(0xFF1A103C))
+                val c1 = if (isDuo) pal.orange else Color(0xFFFF5A1F)
+                val c2 = if (isDuo) pal.accent2 else Color(0xFFFBBF24)
+                val c3 = if (isDuo) pal.cobalt else Color(0xFF3B82F6)
+                drawCircle(
+                    brush = Brush.verticalGradient(listOf(c2, c1)),
+                    radius = 165f * sx,
+                    center = Offset(300f * sx, 380f * sy)
+                )
+                // Horizontal slice cutouts across the sun
+                for (slice in listOf(410f, 445f, 475f, 500f, 520f)) {
+                    drawRect(
+                        color = if (isDuo) pal.navyDeep else Color(0xFF1A103C),
+                        topLeft = Offset(100f * sx, slice * sy),
+                        size = Size(400f * sx, 12f * sy)
+                    )
+                }
+                drawPath(Path().apply {
+                    moveTo(0f, 680f * sy); lineTo(w, 560f * sy); lineTo(w, h); lineTo(0f, h); close()
+                }, c3.copy(alpha = 0.62f))
+                drawLine(Color.White.copy(alpha = 0.75f), Offset(0f, 680f * sy), Offset(w, 560f * sy), 3.dp.toPx())
+            }
+
+            else -> {
+                // pulse: Blueprint Crosshair + Concentric Rings
+                drawRect(if (isDuo) pal.navyDeep else Color(0xFF070C1E))
+                val c1 = if (isDuo) pal.cobalt else Color(0xFF1E46B8)
+                val c2 = if (isDuo) pal.accent2 else Color(0xFFC8FF2E)
+                val c3 = if (isDuo) pal.orange else Color(0xFFFF5A1F)
+                val center = Offset(w * 0.5f, h * 0.56f)
+                for (r in listOf(70f, 140f, 210f, 280f)) {
+                    drawCircle(c1.copy(alpha = 0.55f), radius = r * sx, center = center, style = Stroke(width = 2.dp.toPx()))
+                }
+                drawLine(c2.copy(alpha = 0.40f), Offset(center.x, 0f), Offset(center.x, h), 1.5.dp.toPx())
+                drawLine(c2.copy(alpha = 0.40f), Offset(0f, center.y), Offset(w, center.y), 1.5.dp.toPx())
+                drawCircle(c3, radius = 14f * sx, center = center)
             }
         }
 
@@ -220,9 +311,38 @@ fun Slid3VectorWallpaper(
     }
 }
 
+/** Draw 4 Y2K L-shaped corner brackets (.brc-corner) + subtle showcase grid inside Hero Stage */
+fun DrawScope.drawStageGridAndCorners(accent: Color, gridColor: Color) {
+    val step = 22.dp.toPx()
+    var x = step
+    while (x < size.width) {
+        drawLine(gridColor, Offset(x, 0f), Offset(x, size.height), 1.dp.toPx())
+        x += step
+    }
+    var y = step
+    while (y < size.height) {
+        drawLine(gridColor, Offset(0f, y), Offset(size.width, y), 1.dp.toPx())
+        y += step
+    }
+    val len = 10.dp.toPx()
+    val pad = 5.dp.toPx()
+    val sw = 2.dp.toPx()
+    // Top-left
+    drawLine(accent, Offset(pad, pad), Offset(pad + len, pad), sw)
+    drawLine(accent, Offset(pad, pad), Offset(pad, pad + len), sw)
+    // Top-right
+    drawLine(accent, Offset(size.width - pad, pad), Offset(size.width - pad - len, pad), sw)
+    drawLine(accent, Offset(size.width - pad, pad), Offset(size.width - pad, pad + len), sw)
+    // Bottom-left
+    drawLine(accent, Offset(pad, size.height - pad), Offset(pad + len, size.height - pad), sw)
+    drawLine(accent, Offset(pad, size.height - pad), Offset(pad, size.height - pad - len), sw)
+    // Bottom-right
+    drawLine(accent, Offset(size.width - pad, size.height - pad), Offset(size.width - pad - len, size.height - pad), sw)
+    drawLine(accent, Offset(size.width - pad, size.height - pad), Offset(size.width - pad, size.height - pad - len), sw)
+}
+
 /**
  * 1:1 Preset-Specific Full-Height Title Bar & Home S-Bar Ornaments
- * Exact Canvas translation of getPresetTitleOrnamentSVG() & getHomeMenuOrnamentSVG() in HTML.
  */
 fun DrawScope.drawPresetTitleOrnament(
     presetId: String,
@@ -254,7 +374,6 @@ fun DrawScope.drawPresetTitleOrnament(
                 lineTo(startX + 40f * sx, topY + availH)
                 close()
             }, accent2.copy(alpha = 0.90f))
-            // Two skewed chevrons
             for (cIdx in 0..1) {
                 val cx = startX + (64f + cIdx * 15f) * sx
                 val cy = topY + 18f * sy
@@ -341,7 +460,6 @@ fun DrawScope.drawPresetTitleOrnament(
             drawRoundRect(Color.White.copy(alpha = 0.45f), Offset(startX + 50f * sx, by), Size(14f * sx, bh), CornerRadius(2.dp.toPx()))
         }
         else -> {
-            // classic: bracketed dashed line
             val midY = topY + availH * 0.5f
             drawPath(Path().apply {
                 moveTo(startX + 18f * sx, topY + 10f * sy)
@@ -392,7 +510,6 @@ fun Slid3SwooshBar(
             val rx = rightW / 34f
             val rightStart = w - rightW
 
-            // 1. Lower Cobalt Body across all 3 slices
             val cobaltPath = Path().apply {
                 moveTo(0f, 44f * scaleY)
                 lineTo(68f * sx, 44f * scaleY)
@@ -404,7 +521,6 @@ fun Slid3SwooshBar(
             }
             drawPath(cobaltPath, color = pal.cobalt)
 
-            // 2. Preset-Specific Full-Height Static Ornament between "menu" and right buttons
             val ornStart = 178.dp.toPx()
             val ornEnd = (w - (if (onOpenSettings != null) 88.dp.toPx() else 54.dp.toPx())).coerceAtLeast(ornStart)
             drawPresetTitleOrnament(
@@ -418,7 +534,6 @@ fun Slid3SwooshBar(
                 availH = h - 24f * scaleY
             )
 
-            // 3. Crisp White S-Curve Ribbon + Left Pocket + Right Concave Tail
             val whiteRibbon = Path().apply {
                 moveTo(0f, 36f * scaleY)
                 quadraticTo(0f, 16f * scaleY, 20f * sx, 16f * scaleY)
@@ -432,7 +547,6 @@ fun Slid3SwooshBar(
             }
             drawPath(whiteRibbon, color = Color.White)
 
-            // 4. Clickable Cyber Orange left-pointing triangle inside the left white pocket
             val triCx = 36f * sx
             val triCy = 30f * scaleY
             val tri = Path().apply {
@@ -454,7 +568,6 @@ fun Slid3SwooshBar(
                 .clickable(onClick = onOpenHub)
         )
 
-        // Lowercase bold italic "menu" title
         Text(
             text = title.lowercase(),
             color = Color.White,
@@ -468,7 +581,6 @@ fun Slid3SwooshBar(
                 .padding(start = 104.dp, bottom = 7.dp)
         )
 
-        // Right Y2K flat buttons: [Settings] + [Search]
         Row(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -511,17 +623,15 @@ fun Slid3SubHeader(
     bracketStatus: String,
     presetId: String = "slid3",
     modifier: Modifier = Modifier,
+    leadingIcon: ImageVector? = null,
+    rightContent: (@Composable RowScope.() -> Unit)? = null,
     onTitleClick: (() -> Unit)? = null
 ) {
     val pal = LocalSlid3Palette.current
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .background(
-                Brush.linearGradient(
-                    listOf(pal.cobalt, lerpColor(pal.cobalt, pal.navyDeep, 0.36f))
-                )
-            )
+            .background(pal.cobalt)
             .statusBarsPadding()
             .height(52.dp)
             .let { if (onTitleClick != null) it.clickable(onClick = onTitleClick) else it }
@@ -540,10 +650,10 @@ fun Slid3SubHeader(
                 availH = size.height
             )
             drawLine(
-                pal.accent2,
-                Offset(0f, size.height - 1.25.dp.toPx()),
-                Offset(size.width, size.height - 1.25.dp.toPx()),
-                2.5.dp.toPx()
+                Color.White,
+                Offset(0f, size.height - 1.dp.toPx()),
+                Offset(size.width, size.height - 1.dp.toPx()),
+                2.dp.toPx()
             )
         }
         Row(
@@ -553,26 +663,47 @@ fun Slid3SubHeader(
                 .fillMaxSize()
                 .padding(horizontal = 14.dp)
         ) {
-            Text(
-                text = title,
-                color = Color.White,
-                fontFamily = pal.displayFont,
-                fontWeight = FontWeight.Bold,
-                fontStyle = FontStyle.Italic,
-                fontSize = 19.sp,
-                letterSpacing = 1.4.sp
-            )
-            Text(
-                text = "[ $bracketStatus ]",
-                color = pal.accent2,
-                fontFamily = pal.displayFont,
-                fontWeight = FontWeight.Bold,
-                fontSize = 10.5.sp,
-                modifier = Modifier
-                    .background(pal.navyDeep.copy(alpha = 0.88f), RoundedCornerShape(4.dp))
-                    .border(1.dp, pal.accent2.copy(alpha = 0.65f), RoundedCornerShape(4.dp))
-                    .padding(horizontal = 8.dp, vertical = 3.dp)
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                if (leadingIcon != null) {
+                    Icon(
+                        imageVector = leadingIcon,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+                Text(
+                    text = title,
+                    color = Color.White,
+                    fontFamily = pal.displayFont,
+                    fontWeight = FontWeight.Bold,
+                    fontStyle = FontStyle.Italic,
+                    fontSize = 19.sp,
+                    letterSpacing = 1.4.sp
+                )
+            }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                if (rightContent != null) {
+                    rightContent()
+                }
+                Text(
+                    text = "[ $bracketStatus ]",
+                    color = pal.accent2,
+                    fontFamily = pal.displayFont,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 10.5.sp,
+                    modifier = Modifier
+                        .background(pal.navyDeep.copy(alpha = 0.88f), RoundedCornerShape(4.dp))
+                        .border(1.dp, pal.accent2.copy(alpha = 0.65f), RoundedCornerShape(4.dp))
+                        .padding(horizontal = 8.dp, vertical = 3.dp)
+                )
+            }
         }
     }
 }
@@ -586,10 +717,8 @@ fun Slid3WeatherIcon(
 ) {
     Canvas(modifier = modifier.size(size)) {
         val w = this.size.width
-        val h = this.size.height
         val s = w / 24f
 
-        // Sun circle
         if (weatherCode <= 2) {
             drawCircle(
                 color = Color(0xFFFCD34D),
@@ -597,7 +726,6 @@ fun Slid3WeatherIcon(
                 center = Offset(9f * s, 9f * s)
             )
         }
-        // Cloud body
         if (weatherCode >= 1) {
             drawRoundRect(
                 color = Color(0xFFBAE6FD),
@@ -608,7 +736,6 @@ fun Slid3WeatherIcon(
             drawCircle(Color(0xFFBAE6FD), radius = 4.2f * s, center = Offset(11.5f * s, 11.5f * s))
             drawCircle(Color(0xFFBAE6FD), radius = 3.2f * s, center = Offset(16.2f * s, 12.2f * s))
         }
-        // Rain streaks
         if (weatherCode >= 51) {
             val rainColor = Color(0xFF38BDF8)
             drawLine(rainColor, Offset(9.5f * s, 19.5f * s), Offset(8.2f * s, 22.8f * s), strokeWidth = 1.6f * s)
@@ -618,8 +745,22 @@ fun Slid3WeatherIcon(
     }
 }
 
+val SLID3_CAT_ICON_KEYS = listOf("chat", "music", "briefcase", "spark", "wallet", "wrench", "gamepad", "star", "heart", "book")
+
 /** Crisp Category Folder Vector Icon matching HTML catIconSVG() (ZERO emojis!) */
-fun categoryIconVector(catName: String): ImageVector {
+fun categoryIconVector(catName: String, customIconKey: String? = null): ImageVector {
+    when (customIconKey?.lowercase()) {
+        "chat" -> return Icons.Rounded.ChatBubbleOutline
+        "music" -> return Icons.Rounded.MusicNote
+        "briefcase" -> return Icons.Rounded.WorkOutline
+        "spark" -> return Icons.Rounded.Bolt
+        "wallet" -> return Icons.Rounded.AccountBalanceWallet
+        "wrench" -> return Icons.Rounded.Build
+        "gamepad" -> return Icons.Rounded.SportsEsports
+        "star" -> return Icons.Rounded.StarOutline
+        "heart" -> return Icons.Rounded.FavoriteBorder
+        "book" -> return Icons.Rounded.MenuBook
+    }
     val u = catName.uppercase()
     return when {
         u == "SEMUA" -> Icons.Rounded.GridView
@@ -642,7 +783,7 @@ private fun lerpColor(a: Color, b: Color, t: Float): Color =
         alpha = a.alpha + (b.alpha - a.alpha) * t
     )
 
-/** Clean Flat Y2K Bottom Console Deck */
+/** Clean Flat Y2K Bottom Thumb Deck */
 @Composable
 fun Slid3FlatDeck(
     modifier: Modifier = Modifier,
@@ -660,31 +801,56 @@ fun Slid3FlatDeck(
     }
 }
 
-/** Chamfered 12dp Y2K Folder Shape */
-fun slid3ChamferShape(cutDp: Dp = 12.dp) = GenericShape { size, _ ->
-    val c = cutDp.value * 2.5f
-    moveTo(0f, 0f)
-    lineTo(size.width - c, 0f)
-    lineTo(size.width, c)
-    lineTo(size.width, size.height)
-    lineTo(0f, size.height)
-    close()
+/** Density-aware Chamfered Y2K Folder Shape */
+fun slid3ChamferShape(cutDp: Dp = 12.dp): Shape = object : Shape {
+    override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
+        val c = with(density) { cutDp.toPx() }.coerceAtMost(minOf(size.width, size.height) * 0.45f)
+        val path = Path().apply {
+            moveTo(0f, 0f)
+            lineTo(size.width - c, 0f)
+            lineTo(size.width, c)
+            lineTo(size.width, size.height)
+            lineTo(0f, size.height)
+            close()
+        }
+        return Outline.Generic(path)
+    }
 }
 
-/** Slanted Parallelogram Shape matching HTML .brc-list-row & .brc-msg-shell */
-fun slid3SlantedShape(skewPx: Float = 14f, flushLeft: Boolean = false) = GenericShape { size, _ ->
-    if (flushLeft) {
-        moveTo(0f, 0f)
-        lineTo(size.width - skewPx, 0f)
-        lineTo(size.width, size.height)
-        lineTo(0f, size.height)
-        close()
-    } else {
-        moveTo(skewPx, 0f)
-        lineTo(size.width, 0f)
-        lineTo(size.width - skewPx, size.height)
-        lineTo(0f, size.height)
-        close()
+/** Density-aware Slanted Parallelogram Shape matching HTML .brc-list-row & .brc-msg-shell */
+fun slid3SlantedShape(
+    skewPx: Float = 14f,
+    flushLeft: Boolean = false,
+    flushRight: Boolean = false
+): Shape = object : Shape {
+    override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
+        val skew = (skewPx / 2.5f * density.density).coerceAtMost(size.width * 0.25f)
+        val path = Path().apply {
+            when {
+                flushLeft -> {
+                    moveTo(0f, 0f)
+                    lineTo(size.width - skew, 0f)
+                    lineTo(size.width, size.height)
+                    lineTo(0f, size.height)
+                    close()
+                }
+                flushRight -> {
+                    moveTo(skew, 0f)
+                    lineTo(size.width, 0f)
+                    lineTo(size.width, size.height)
+                    lineTo(0f, size.height)
+                    close()
+                }
+                else -> {
+                    moveTo(skew, 0f)
+                    lineTo(size.width, 0f)
+                    lineTo(size.width - skew, size.height)
+                    lineTo(0f, size.height)
+                    close()
+                }
+            }
+        }
+        return Outline.Generic(path)
     }
 }
 
@@ -773,16 +939,31 @@ fun Slid3ViseguWatermark(
             .clickable(onClick = onOpenPortfolio)
             .padding(horizontal = 12.dp, vertical = 9.dp)
     ) {
-        Column {
-            Text(
-                text = "BY VISEGU / SLID3",
-                color = pal.accent2,
-                fontFamily = pal.displayFont,
-                fontWeight = FontWeight.Bold,
-                fontStyle = FontStyle.Italic,
-                fontSize = 11.sp,
-                letterSpacing = 1.4.sp
-            )
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text(
+                    text = "BY VISEGU / SLID3",
+                    color = pal.accent2,
+                    fontFamily = pal.displayFont,
+                    fontWeight = FontWeight.Bold,
+                    fontStyle = FontStyle.Italic,
+                    fontSize = 11.sp,
+                    letterSpacing = 1.4.sp
+                )
+                Text(
+                    text = "DEV // SYS · v1.0.0",
+                    color = pal.ink,
+                    fontFamily = pal.displayFont,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 8.5.sp,
+                    modifier = Modifier
+                        .background(pal.orange, RoundedCornerShape(3.dp))
+                        .padding(horizontal = 5.dp, vertical = 1.dp)
+                )
+            }
             Text(
                 text = "vickysegu.github.io",
                 color = Color.White.copy(alpha = 0.78f),
@@ -792,5 +973,170 @@ fun Slid3ViseguWatermark(
             )
         }
         Slid3MicroBarcode(color = pal.accent2.copy(alpha = 0.85f))
+    }
+}
+
+/** Y2K Slanted Cyber-Toast HUD (#y2k-hint-popup) */
+data class Slid3HintMessage(
+    val id: Long,
+    val tag: String,
+    val text: String,
+    val tone: String = "ok",
+    val durationMs: Long = 2200L
+)
+
+@Composable
+fun Slid3Y2kHintPopup(
+    hint: Slid3HintMessage?,
+    modifier: Modifier = Modifier
+) {
+    val pal = LocalSlid3Palette.current
+    val progress = remember(hint?.id) { Animatable(1f) }
+    LaunchedEffect(hint?.id) {
+        if (hint != null) {
+            progress.snapTo(1f)
+            progress.animateTo(
+                targetValue = 0f,
+                animationSpec = tween(durationMillis = hint.durationMs.toInt(), easing = LinearEasing)
+            )
+        }
+    }
+    val ledPulse by rememberInfiniteTransition(label = "hintLed").animateFloat(
+        initialValue = 0.45f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(420), RepeatMode.Reverse),
+        label = "hintLedAlpha"
+    )
+
+    AnimatedVisibility(
+        visible = hint != null,
+        enter = slideInHorizontally(initialOffsetX = { it }) + fadeIn(tween(150)),
+        exit = slideOutHorizontally(targetOffsetX = { it }) + fadeOut(tween(180)),
+        modifier = modifier
+    ) {
+        val current = hint ?: return@AnimatedVisibility
+        val accent = when (current.tone) {
+            "err" -> Color(0xFFFF4D4F)
+            "warn" -> Color(0xFFFBBF24)
+            "info" -> Color(0xFF38BDF8)
+            "accent" -> pal.orange
+            else -> pal.accent2
+        }
+        val shape = slid3SlantedShape(skewPx = 12f, flushRight = true)
+        Column(
+            modifier = Modifier
+                .widthIn(min = 180.dp, max = 300.dp)
+                .clip(shape)
+                .background(pal.navyDeep.copy(alpha = 0.96f))
+                .border(1.5.dp, accent.copy(alpha = 0.90f), shape)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(7.dp),
+                modifier = Modifier.padding(start = 16.dp, end = 12.dp, top = 8.dp, bottom = 7.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(7.dp)
+                        .clip(CircleShape)
+                        .background(accent.copy(alpha = ledPulse))
+                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = current.tag.uppercase(),
+                        color = accent,
+                        fontFamily = pal.displayFont,
+                        fontWeight = FontWeight.Bold,
+                        fontStyle = FontStyle.Italic,
+                        fontSize = 9.sp,
+                        letterSpacing = 1.sp,
+                        maxLines = 1
+                    )
+                    Text(
+                        text = current.text,
+                        color = Color.White,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(progress.value.coerceIn(0f, 1f))
+                    .height(2.5.dp)
+                    .background(accent)
+            )
+        }
+    }
+}
+
+/** 170ms Diagonal Scanline Sweep Overlay (#brc-scan-wipe) */
+@Composable
+fun Slid3ScanWipeOverlay(
+    triggerId: Long,
+    modifier: Modifier = Modifier
+) {
+    val pal = LocalSlid3Palette.current
+    val sweep = remember { Animatable(1f) }
+    LaunchedEffect(triggerId) {
+        if (triggerId > 0L) {
+            sweep.snapTo(0f)
+            sweep.animateTo(1f, tween(170, easing = LinearEasing))
+        }
+    }
+    val p = sweep.value
+    if (triggerId > 0L && p < 1f) {
+        Canvas(modifier = modifier.fillMaxSize()) {
+            val bandW = size.width * 0.28f
+            val x = -bandW + (size.width + bandW * 2f) * p
+            drawRect(
+                brush = Brush.horizontalGradient(
+                    colors = listOf(
+                        Color.Transparent,
+                        pal.accent2.copy(alpha = 0.24f),
+                        Color.White.copy(alpha = 0.30f),
+                        Color.Transparent
+                    ),
+                    startX = x,
+                    endX = x + bandW
+                ),
+                topLeft = Offset(x, 0f),
+                size = Size(bandW, size.height)
+            )
+        }
+    }
+}
+
+/** 180ms Radial App Launch Flash Overlay (#brc-launch-flash) */
+@Composable
+fun Slid3LaunchFlashOverlay(
+    triggerId: Long,
+    modifier: Modifier = Modifier
+) {
+    val pal = LocalSlid3Palette.current
+    val alphaAnim = remember { Animatable(0f) }
+    LaunchedEffect(triggerId) {
+        if (triggerId > 0L) {
+            alphaAnim.snapTo(0.45f)
+            alphaAnim.animateTo(0f, tween(180, easing = LinearEasing))
+        }
+    }
+    val a = alphaAnim.value
+    if (a > 0.01f) {
+        Canvas(modifier = modifier.fillMaxSize()) {
+            drawRect(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        Color.White.copy(alpha = a),
+                        pal.accent2.copy(alpha = a * 0.55f),
+                        Color.Transparent
+                    ),
+                    center = Offset(size.width * 0.5f, size.height * 0.45f),
+                    radius = size.maxDimension * 0.75f
+                )
+            )
+        }
     }
 }
