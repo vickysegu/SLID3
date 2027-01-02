@@ -1,5 +1,6 @@
 package com.vickysegu.slid3
 
+import android.annotation.SuppressLint
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -65,7 +66,6 @@ import kotlin.math.abs
 
 class MainActivity : ComponentActivity() {
     private lateinit var sfx: Slid3SfxEngine
-    private var backHandlerRef: (() -> Unit)? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -172,12 +172,7 @@ class MainActivity : ComponentActivity() {
 
             fun openNotifItem(item: NotifItem) {
                 sfx.confirm(state.soundOn)
-                val sent = item.contentIntent?.let {
-                    runCatching {
-                        it.send()
-                        true
-                    }.getOrDefault(false)
-                } ?: false
+                val sent = runCatching { item.contentIntent?.send(); true }.getOrDefault(false)
                 if (!sent) {
                     ctx.packageManager.getLaunchIntentForPackage(item.packageName)?.let { ctx.startActivity(it) }
                 }
@@ -280,9 +275,9 @@ class MainActivity : ComponentActivity() {
                 ) {
                     // 1) Persistent Background (Stripes + Optional Custom Wallpaper)
                     Slid3StripedBackdrop()
-                    wallpaperBmp?.let { bitmap ->
+                    if (wallpaperBmp != null) {
                         Image(
-                            bitmap = bitmap,
+                            bitmap = wallpaperBmp!!,
                             contentDescription = null,
                             contentScale = ContentScale.Crop,
                             modifier = Modifier.fillMaxSize()
@@ -319,7 +314,8 @@ class MainActivity : ComponentActivity() {
                                 onOpenHub = { sfx.confirm(state.soundOn); currentScreen = LauncherScreen.NOTIF_HUB },
                                 onOpenSearch = { sfx.confirm(state.soundOn); searchOpen = true; currentScreen = LauncherScreen.ALL_APPS },
                                 onLaunchApp = ::launchApp,
-                                onLongPressApp = { sfx.haptic(12L); longPressedApp = it }
+                                onLongPressApp = { sfx.haptic(12L); longPressedApp = it },
+                                onScrubTick = { sfx.tick(state.soundOn) }
                             )
                         }
                     }
@@ -518,7 +514,7 @@ class MainActivity : ComponentActivity() {
                             onResetDefaults = { scope.launch { prefs.save(LauncherStateData()) } },
                             onOpenViseguPortfolio = {
                                 runCatching {
-                                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://vickysegu.github.io")))
+                                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://vickyegu.github.io")))
                                 }
                             },
                             onClose = { settingsOpen = false }
@@ -534,6 +530,9 @@ class MainActivity : ComponentActivity() {
         sfx.release()
     }
 
+    companion object {
+        private var backHandlerRef: (() -> Unit)? = null
+    }
 }
 
 @Composable
@@ -552,16 +551,13 @@ private fun ModalActionBtn(label: String, bg: Color, onClick: () -> Unit) {
     )
 }
 
+@SuppressLint("WrongConstant", "PrivateApi")
 private fun expandSystemControlCenter(context: Context) {
     runCatching {
-        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
-            context.startActivity(Intent(Settings.Panel.ACTION_INTERNET_CONNECTIVITY).apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            })
-        } else {
-            context.startActivity(Intent(Settings.ACTION_SETTINGS).apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            })
-        }
+        val sbService = context.getSystemService("statusbar")
+        val statusBarManager = Class.forName("android.app.StatusBarManager")
+        val expand = runCatching { statusBarManager.getMethod("expandSettingsPanel") }
+            .getOrElse { statusBarManager.getMethod("expandNotificationsPanel") }
+        expand.invoke(sbService)
     }
 }

@@ -18,10 +18,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ViewList
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.ViewList
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -50,7 +50,6 @@ import com.vickysegu.slid3.ui.components.Slid3SubHeader
 import com.vickysegu.slid3.ui.components.slid3ChamferShape
 import com.vickysegu.slid3.ui.theme.LocalSlid3Palette
 import kotlinx.coroutines.launch
-import java.util.Locale
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -77,13 +76,12 @@ fun AllAppsScreen(
     val calcResult = remember(q) { evalSimpleCalc(q) }
 
     // Hidden apps stay hidden EXCEPT when actively searched in [🔍]
-    val visibleApps = remember(allApps, state.hiddenApps, q, activeCat) {
+    val visibleApps = remember(allApps, state.hiddenApps, q) {
         allApps.filter { app ->
             val hidden = app.packageName in state.hiddenApps
             val passesHidden = !hidden || q.isNotEmpty()
             val passesQuery = q.isEmpty() || app.label.lowercase().contains(q) || app.category.lowercase().contains(q)
-            val passesCategory = activeCat == "SEMUA" || q.isNotEmpty() || app.category == activeCat
-            passesHidden && passesQuery && passesCategory
+            passesHidden && passesQuery
         }
     }
 
@@ -463,7 +461,7 @@ fun AllAppsScreen(
                                 .clickable(onClick = onToggleMode)
                         ) {
                             Icon(
-                                if (state.allAppsMode == AllAppsMode.LIST) Icons.Default.GridView else Icons.AutoMirrored.Filled.ViewList,
+                                if (state.allAppsMode == AllAppsMode.LIST) Icons.Default.GridView else Icons.Default.ViewList,
                                 contentDescription = "Mode",
                                 tint = Color.White,
                                 modifier = Modifier.size(17.dp)
@@ -484,8 +482,8 @@ fun AllAppsScreen(
 }
 
 private fun evalSimpleCalc(expr: String): String? {
-    if (expr.length < 3 || !expr.matches(Regex("""^[0-9.+\-*/()\s]+$"""))) return null
-    val m = Regex("""^\s*(-?[0-9.]+)\s*([+\-*/])\s*(-?[0-9.]+)\s*$""").matchEntire(expr) ?: return null
+    if (expr.length < 3 || !expr.matches(Regex("^[0-9.+\-*/()\s]+$"))) return null
+    val m = Regex("^\s*(-?[0-9.]+)\s*([+\-*/])\s*(-?[0-9.]+)\s*$").matchEntire(expr) ?: return null
     val a = m.groupValues[1].toDoubleOrNull() ?: return null
     val b = m.groupValues[3].toDoubleOrNull() ?: return null
     val res = when (m.groupValues[2]) {
@@ -495,5 +493,5 @@ private fun evalSimpleCalc(expr: String): String? {
         "/" -> if (b != 0.0) a / b else return null
         else -> return null
     }
-    return if (res % 1.0 == 0.0) res.toLong().toString() else String.format(Locale.US, "%.2f", res)
+    return if (res % 1.0 == 0.0) res.toLong().toString() else String.format("%.2f", res)
 }

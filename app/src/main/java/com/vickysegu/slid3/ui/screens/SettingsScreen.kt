@@ -123,18 +123,30 @@ fun SettingsModal(
             ) {
                 when (tab) {
                     "TEMA" -> {
-                        SectionLabel("PRESET TEMA Y2K ↘")
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
-                            Slid3Presets.ALL.take(3).forEach { pr ->
-                                PresetChip(pr, state.presetId == pr.id, Modifier.weight(1f)) {
-                                    onUpdateState(state.copy(presetId = pr.id, cobaltHex = pr.cobaltHex, orangeHex = pr.orangeHex, navyHex = pr.navyHex))
+                        SectionLabel("PRESET GAYA SLID3 ↘")
+                        Slid3Presets.ALL.chunked(2).forEach { rowPresets ->
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                                rowPresets.forEach { pr ->
+                                    PresetChip(pr, state.presetId == pr.id, Modifier.weight(1f)) {
+                                        onUpdateState(
+                                            state.copy(
+                                                presetId = pr.id,
+                                                cobaltHex = pr.cobaltHex,
+                                                orangeHex = pr.orangeHex,
+                                                accent2Hex = pr.accent2Hex,
+                                                navyHex = pr.navyHex,
+                                                bgMode = pr.bgMode,
+                                                scanlineAlpha = pr.scanlineAlpha,
+                                                cornerRadiusDp = pr.cornerRadiusDp,
+                                                iconStyle = pr.iconStyle,
+                                                fontMode = pr.fontMode,
+                                                gridCols = pr.gridCols
+                                            )
+                                        )
+                                    }
                                 }
-                            }
-                        }
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
-                            Slid3Presets.ALL.drop(3).forEach { pr ->
-                                PresetChip(pr, state.presetId == pr.id, Modifier.weight(1f)) {
-                                    onUpdateState(state.copy(presetId = pr.id, cobaltHex = pr.cobaltHex, orangeHex = pr.orangeHex, navyHex = pr.navyHex))
+                                if (rowPresets.size == 1) {
+                                    Spacer(Modifier.weight(1f))
                                 }
                             }
                         }
@@ -381,7 +393,7 @@ fun SettingsModal(
                             )
                         }
 
-                        // VISEGU Y2K / Kinetic TDR Creator Watermark -> https://vickysegu.github.io
+                        // VISEGU Y2K / Kinetic TDR Creator Watermark -> https://vickyegu.github.io
                         Slid3ViseguWatermark(onOpenPortfolio = onOpenViseguPortfolio)
                     }
 
@@ -436,18 +448,20 @@ private fun PresetChip(preset: ThemePreset, selected: Boolean, modifier: Modifie
     val pal = LocalSlid3Palette.current
     Column(
         modifier = modifier
-            .background(if (selected) pal.orange.copy(alpha = 0.25f) else pal.surfaceCard, RoundedCornerShape(4.dp))
-            .border(1.5.dp, if (selected) pal.orange else Color.White.copy(alpha = 0.25f), RoundedCornerShape(4.dp))
+            .background(if (selected) pal.orange.copy(alpha = 0.24f) else pal.surfaceCard, RoundedCornerShape(8.dp))
+            .border(1.5.dp, if (selected) pal.accent2 else Color.White.copy(alpha = 0.22f), RoundedCornerShape(8.dp))
             .clickable(onClick = onClick)
-            .padding(8.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp)
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(3.dp)
     ) {
-        Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-            Box(Modifier.size(10.dp).background(Color(preset.cobaltHex)))
-            Box(Modifier.size(10.dp).background(Color(preset.orangeHex)))
-            Box(Modifier.size(10.dp).background(Color(preset.navyHex)))
+        Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(10.dp).background(Color(preset.cobaltHex), RoundedCornerShape(2.dp)))
+            Box(Modifier.size(10.dp).background(Color(preset.orangeHex), RoundedCornerShape(2.dp)))
+            Box(Modifier.size(10.dp).background(Color(preset.accent2Hex), RoundedCornerShape(2.dp)))
+            Box(Modifier.size(10.dp).background(Color(preset.navyHex), RoundedCornerShape(2.dp)).border(0.5.dp, Color.White.copy(alpha = 0.35f), RoundedCornerShape(2.dp)))
         }
-        Text(preset.name, color = Color.White, fontWeight = FontWeight.Black, fontSize = 9.5.sp)
+        Text(preset.name, color = Color.White, fontFamily = pal.displayFont, fontWeight = FontWeight.Bold, fontStyle = FontStyle.Italic, fontSize = 11.sp)
+        Text(preset.subtitle, color = Color.White.copy(alpha = 0.72f), fontSize = 9.5.sp)
     }
 }
 

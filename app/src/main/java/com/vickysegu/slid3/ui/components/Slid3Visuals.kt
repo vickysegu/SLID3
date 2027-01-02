@@ -16,11 +16,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.text.font.FontStyle
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -29,19 +30,56 @@ import androidx.compose.ui.unit.sp
 import com.vickysegu.slid3.model.IconStyleMode
 import com.vickysegu.slid3.ui.theme.LocalSlid3Palette
 
-/** Pure Flat Y2K striped background + optional CRT scanline overlay (zero blur) */
+/** 1:1 SLID3 Obsidian Navy + 22dp Crisp Technical Grid + Radial Cobalt Glow + Optional Scanlines */
 @Composable
 fun Slid3StripedBackdrop(modifier: Modifier = Modifier) {
     val pal = LocalSlid3Palette.current
     Canvas(modifier = modifier.fillMaxSize()) {
         drawRect(pal.navyBg)
-        val stripeColor = Color.White.copy(alpha = 0.045f + pal.scanlineAlpha * 0.35f)
-        val step = 6.dp.toPx()
-        val bar = 3.dp.toPx()
-        var y = 0f
-        while (y < size.height) {
-            drawRect(stripeColor, topLeft = Offset(0f, y), size = androidx.compose.ui.geometry.Size(size.width, bar))
-            y += step
+
+        // Subtle radial cobalt glow in top-right (skipped on pure AMOLED black)
+        if (pal.navyBg != Color.Black) {
+            drawRect(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        pal.cobalt.copy(alpha = 0.42f),
+                        pal.navyBg.copy(alpha = 0.0f)
+                    ),
+                    center = Offset(size.width * 0.82f, size.height * 0.10f),
+                    radius = size.maxDimension * 0.65f
+                )
+            )
+        }
+
+        // Crisp 22dp technical grid matching prototype CSS
+        val gridStep = 22.dp.toPx()
+        val gridColor = if (pal.navyBg == Color.Black) {
+            pal.accent2.copy(alpha = 0.06f)
+        } else {
+            Color.White.copy(alpha = 0.045f)
+        }
+        val stroke = 1.dp.toPx()
+        var gx = 0f
+        while (gx < size.width) {
+            drawLine(gridColor, Offset(gx, 0f), Offset(gx, size.height), strokeWidth = stroke)
+            gx += gridStep
+        }
+        var gy = 0f
+        while (gy < size.height) {
+            drawLine(gridColor, Offset(0f, gy), Offset(size.width, gy), strokeWidth = stroke)
+            gy += gridStep
+        }
+
+        // Subtle CRT scanlines controlled by user slider
+        if (pal.scanlineAlpha > 0.01f) {
+            val scanColor = Color.White.copy(alpha = (pal.scanlineAlpha * 0.22f).coerceIn(0f, 0.09f))
+            val step = 6.dp.toPx()
+            val bar = 2.dp.toPx()
+            var sy = 0f
+            while (sy < size.height) {
+                drawRect(scanColor, topLeft = Offset(0f, sy), size = Size(size.width, bar))
+                sy += step
+            }
         }
     }
 }
@@ -62,67 +100,133 @@ fun DrawScope.drawDiagonalMotif(color: Color = Color.Black.copy(alpha = 0.14f)) 
     }
 }
 
+/** 4-Corner Acid Lime HUD Brackets matching .brc-corner in SLID3 prototype */
+@Composable
+fun Slid3HudCorners(
+    modifier: Modifier = Modifier,
+    color: Color = LocalSlid3Palette.current.accent2,
+    cornerSize: Dp = 12.dp,
+    strokeWidth: Dp = 2.dp
+) {
+    Canvas(modifier = modifier.fillMaxSize()) {
+        val len = cornerSize.toPx()
+        val sw = strokeWidth.toPx()
+        val pad = 6.dp.toPx()
+        val w = size.width
+        val h = size.height
+
+        // Top-Left
+        drawLine(color, Offset(pad, pad), Offset(pad + len, pad), sw)
+        drawLine(color, Offset(pad, pad), Offset(pad, pad + len), sw)
+        // Top-Right
+        drawLine(color, Offset(w - pad, pad), Offset(w - pad - len, pad), sw)
+        drawLine(color, Offset(w - pad, pad), Offset(w - pad, pad + len), sw)
+        // Bottom-Left
+        drawLine(color, Offset(pad, h - pad), Offset(pad + len, h - pad), sw)
+        drawLine(color, Offset(pad, h - pad), Offset(pad, h - pad - len), sw)
+        // Bottom-Right
+        drawLine(color, Offset(w - pad, h - pad), Offset(w - pad - len, h - pad), sw)
+        drawLine(color, Offset(w - pad, h - pad), Offset(w - pad, h - pad - len), sw)
+    }
+}
+
 /**
  * 1:1 Non-Stretching 3-Slice SLID3 S-Bar ("menu"):
- * Fixed left pocket with clickable orange ◀ triangle -> opens Notif Hub,
- * fluid middle 8dp white stripe, and concave upward-curving right tail + [🔍] button.
+ * Exact Bezier match of prototype SVG:
+ *   Left 132x64: White pocket + smooth S-curve + Cobalt lower base
+ *   Middle: 8dp White stripe over Cobalt lower bar + geometric ornament
+ *   Right 34x64: Concave upward-curving right tail + glossy [Search] button
  */
 @Composable
 fun Slid3SwooshBar(
-    modifier: Modifier = Modifier,
     title: String = "menu",
     onOpenHub: () -> Unit,
-    onOpenSearch: () -> Unit
+    onOpenSearch: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val pal = LocalSlid3Palette.current
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .height(54.dp)
-            .background(pal.cobalt)
+            .height(64.dp)
     ) {
         Canvas(modifier = Modifier.fillMaxSize()) {
-            drawDiagonalMotif()
             val w = size.width
             val h = size.height
-            val stripeY = 14.dp.toPx()
-            val stripeH = 8.dp.toPx()
-            val leftW = 128.dp.toPx()
-            val rightTail = 34.dp.toPx()
+            val scaleY = h / 64f
+            val leftW = (132f * scaleY).coerceAtMost(w * 0.45f)
+            val sx = leftW / 132f
+            val rightW = (34f * scaleY).coerceAtMost(w * 0.14f)
+            val rx = rightW / 34f
+            val rightStart = w - rightW
 
-            // White top-left rounded shoulder + pocket + smooth S-curve + middle stripe + right concave tail
-            val whitePath = Path().apply {
-                moveTo(0f, 0f)
-                lineTo(leftW * 0.42f, 0f)
-                cubicTo(leftW * 0.66f, 0f, leftW * 0.72f, stripeY, leftW, stripeY)
-                lineTo(w - rightTail, stripeY)
-                cubicTo(w - rightTail * 0.35f, stripeY, w - 4.dp.toPx(), 6.dp.toPx(), w, 0f)
-                lineTo(w, stripeY + stripeH)
-                cubicTo(w - rightTail * 0.35f, stripeY + stripeH, w - rightTail * 0.65f, stripeY + stripeH, w - rightTail, stripeY + stripeH)
-                lineTo(leftW, stripeY + stripeH)
-                cubicTo(leftW * 0.76f, stripeY + stripeH, leftW * 0.68f, h, leftW * 0.44f, h)
+            // 1. Lower Cobalt Body across all 3 slices
+            val cobaltPath = Path().apply {
+                moveTo(0f, 44f * scaleY)
+                lineTo(68f * sx, 44f * scaleY)
+                cubicTo(90f * sx, 44f * scaleY, 96f * sx, 24f * scaleY, 118f * sx, 24f * scaleY)
+                lineTo(w, 24f * scaleY)
+                lineTo(w, h)
                 lineTo(0f, h)
                 close()
             }
-            drawPath(whitePath, color = Color.White)
+            drawPath(cobaltPath, color = pal.cobalt)
 
-            // Inner cobalt lower base under middle & right
-            val pocketCut = Path().apply {
-                moveTo(10.dp.toPx(), 10.dp.toPx())
-                lineTo(leftW * 0.42f, 10.dp.toPx())
-                cubicTo(leftW * 0.58f, 10.dp.toPx(), leftW * 0.62f, h - 10.dp.toPx(), leftW * 0.40f, h - 10.dp.toPx())
-                lineTo(10.dp.toPx(), h - 10.dp.toPx())
+            // Subtle geometric ornament slashes inside cobalt bar (matching slid3-hdr-ornament)
+            val ornStart = leftW + 76.dp.toPx()
+            val ornEnd = (w - 58.dp.toPx()).coerceAtLeast(ornStart)
+            var ox = ornStart
+            var idx = 0
+            while (ox < ornEnd - 10.dp.toPx()) {
+                val barColor = when (idx % 3) {
+                    0 -> pal.accent2.copy(alpha = 0.24f)
+                    1 -> Color.White.copy(alpha = 0.16f)
+                    else -> pal.orange.copy(alpha = 0.24f)
+                }
+                val slash = Path().apply {
+                    moveTo(ox, h)
+                    lineTo(ox + 10.dp.toPx(), 24f * scaleY)
+                    lineTo(ox + 16.dp.toPx(), 24f * scaleY)
+                    lineTo(ox + 6.dp.toPx(), h)
+                    close()
+                }
+                drawPath(slash, color = barColor)
+                ox += 16.dp.toPx()
+                idx++
+            }
+
+            // 2. Crisp White S-Curve Ribbon + Left Pocket + Right Concave Tail
+            val whiteRibbon = Path().apply {
+                // Left rounded pocket top-left: M0,36 Q0,16 20,16 L132,16
+                moveTo(0f, 36f * scaleY)
+                quadraticTo(0f, 16f * scaleY, 20f * sx, 16f * scaleY)
+                lineTo(rightStart + 12f * rx, 16f * scaleY)
+                // Right concave tail curving up to top-right: Q34,16 34,0
+                quadraticTo(w, 16f * scaleY, w, 0f)
+                lineTo(w, 24f * scaleY)
+                lineTo(118f * sx, 24f * scaleY)
+                // Smooth S-curve down to y=44
+                cubicTo(96f * sx, 24f * scaleY, 90f * sx, 44f * scaleY, 68f * sx, 44f * scaleY)
+                lineTo(0f, 44f * scaleY)
                 close()
             }
-            drawPath(pocketCut, color = Color.White)
+            drawPath(whiteRibbon, color = Color.White)
 
-            // Clickable Orange ◀ Triangle inside the left white pocket
-            val triCx = 30.dp.toPx()
-            val triCy = h * 0.5f
+            // 3. Bottom subtle Acid Lime hairline under bar
+            drawLine(
+                color = pal.accent2.copy(alpha = 0.45f),
+                start = Offset(0f, h - 1.dp.toPx()),
+                end = Offset(w, h - 1.dp.toPx()),
+                strokeWidth = 1.5.dp.toPx()
+            )
+
+            // 4. Clickable Cyber Orange left-pointing triangle inside the left white pocket
+            val triCx = 36f * sx
+            val triCy = 30f * scaleY
             val tri = Path().apply {
-                moveTo(triCx - 9.dp.toPx(), triCy)
-                lineTo(triCx + 7.dp.toPx(), triCy - 9.dp.toPx())
-                lineTo(triCx + 7.dp.toPx(), triCy + 9.dp.toPx())
+                moveTo(triCx - 8.dp.toPx(), triCy)
+                lineTo(triCx + 6.dp.toPx(), triCy - 7.5.dp.toPx())
+                lineTo(triCx + 6.dp.toPx(), triCy + 7.5.dp.toPx())
                 close()
             }
             drawPath(tri, color = pal.orange)
@@ -131,35 +235,41 @@ fun Slid3SwooshBar(
         // Left pocket click target -> Notif Hub
         Box(
             modifier = Modifier
-                .align(Alignment.CenterStart)
-                .width(72.dp)
-                .fillMaxHeight()
+                .align(Alignment.TopStart)
+                .padding(top = 14.dp)
+                .width(78.dp)
+                .height(34.dp)
                 .clickable(onClick = onOpenHub)
         )
 
-        // Centered-left "menu" title
+        // Centered-left "menu" title in lowercase bold italic Chakra Petch
         Text(
-            text = title,
+            text = title.lowercase(),
             color = Color.White,
             fontFamily = pal.displayFont,
-            fontWeight = FontWeight.Black,
+            fontWeight = FontWeight.Bold,
             fontStyle = FontStyle.Italic,
             fontSize = 20.sp,
-            letterSpacing = 1.2.sp,
+            letterSpacing = 1.8.sp,
             modifier = Modifier
                 .align(Alignment.BottomStart)
-                .padding(start = 112.dp, bottom = 5.dp)
+                .padding(start = 104.dp, bottom = 7.dp)
         )
 
-        // Right [🔍] Search button
+        // Glossy Y2K [Search] button
         Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier
                 .align(Alignment.BottomEnd)
-                .padding(end = 12.dp, bottom = 5.dp)
-                .size(30.dp)
-                .background(pal.navyDeep, RoundedCornerShape(4.dp))
-                .border(1.5.dp, Color.White, RoundedCornerShape(4.dp))
+                .padding(end = 14.dp, bottom = 6.dp)
+                .size(width = 34.dp, height = 28.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .background(
+                    Brush.verticalGradient(
+                        listOf(pal.cobalt.copy(alpha = 0.95f), pal.navyDeep)
+                    )
+                )
+                .border(1.5.dp, Color.White.copy(alpha = 0.55f), RoundedCornerShape(8.dp))
                 .clickable(onClick = onOpenSearch)
         ) {
             Icon(Icons.Default.Search, contentDescription = "Cari", tint = Color.White, modifier = Modifier.size(16.dp))
@@ -167,7 +277,7 @@ fun Slid3SwooshBar(
     }
 }
 
-/** Clean Flat Y2K Sub-Header with 1-tone dark diagonal lines + Kinetic TDR bracketed status */
+/** 1:1 SLID3 Clean Sub-Header with Cobalt gradient, diagonal motif, and Acid Lime bottom border */
 @Composable
 fun Slid3SubHeader(
     title: String,
@@ -179,14 +289,23 @@ fun Slid3SubHeader(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .background(pal.cobalt)
+            .background(
+                Brush.linearGradient(
+                    listOf(pal.cobalt, lerpColor(pal.cobalt, pal.navyDeep, 0.42f))
+                )
+            )
             .statusBarsPadding()
-            .height(50.dp)
+            .height(52.dp)
             .let { if (onTitleClick != null) it.clickable(onClick = onTitleClick) else it }
     ) {
         Canvas(modifier = Modifier.fillMaxSize()) {
             drawDiagonalMotif()
-            drawLine(Color.White, Offset(0f, size.height - 1.dp.toPx()), Offset(size.width, size.height - 1.dp.toPx()), 2.dp.toPx())
+            drawLine(
+                pal.accent2,
+                Offset(0f, size.height - 1.25.dp.toPx()),
+                Offset(size.width, size.height - 1.25.dp.toPx()),
+                2.5.dp.toPx()
+            )
         }
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -196,30 +315,38 @@ fun Slid3SubHeader(
                 .padding(horizontal = 14.dp)
         ) {
             Text(
-                text = title.uppercase(),
+                text = title.lowercase(),
                 color = Color.White,
                 fontFamily = pal.displayFont,
-                fontWeight = FontWeight.Black,
+                fontWeight = FontWeight.Bold,
                 fontStyle = FontStyle.Italic,
-                fontSize = 17.sp,
-                letterSpacing = 1.4.sp
+                fontSize = 19.sp,
+                letterSpacing = 1.6.sp
             )
             Text(
                 text = "[ $bracketStatus ]",
-                color = Color.White.copy(alpha = 0.92f),
-                fontFamily = FontFamily.Monospace,
+                color = pal.accent2,
+                fontFamily = pal.displayFont,
                 fontWeight = FontWeight.Bold,
-                fontSize = 10.sp,
+                fontSize = 10.5.sp,
                 modifier = Modifier
-                    .background(pal.navyDeep, RoundedCornerShape(3.dp))
-                    .border(1.dp, Color.White.copy(alpha = 0.55f), RoundedCornerShape(3.dp))
-                    .padding(horizontal = 7.dp, vertical = 3.dp)
+                    .background(pal.navyDeep.copy(alpha = 0.85f), RoundedCornerShape(6.dp))
+                    .border(1.dp, pal.accent2.copy(alpha = 0.6f), RoundedCornerShape(6.dp))
+                    .padding(horizontal = 8.dp, vertical = 3.dp)
             )
         }
     }
 }
 
-/** Clean Flat Bottom Console Deck with crisp white top border */
+private fun lerpColor(a: Color, b: Color, t: Float): Color =
+    Color(
+        red = a.red + (b.red - a.red) * t,
+        green = a.green + (b.green - a.green) * t,
+        blue = a.blue + (b.blue - a.blue) * t,
+        alpha = a.alpha + (b.alpha - a.alpha) * t
+    )
+
+/** Clean Bottom Console Deck with Acid Lime top hairline */
 @Composable
 fun Slid3FlatDeck(
     modifier: Modifier = Modifier,
@@ -229,149 +356,128 @@ fun Slid3FlatDeck(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .background(pal.navyDeep)
-            .border(width = 0.dp, color = Color.Transparent)
+            .background(pal.navyDeep.copy(alpha = 0.96f))
             .navigationBarsPadding()
     ) {
-        Box(modifier = Modifier.fillMaxWidth().height(1.5.dp).background(Color.White.copy(alpha = 0.88f)))
+        Box(modifier = Modifier.fillMaxWidth().height(1.5.dp).background(pal.accent2.copy(alpha = 0.35f)))
         Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp), content = content)
     }
 }
 
-/** Chamfered 12dp Y2K Folder Shape (calm top-right bevel) */
-fun slid3ChamferShape(cutDp: Dp = 12.dp) = GenericShape { size, layoutDirection ->
-    val cut = (cutDp.value * 2.6f).coerceAtMost(size.minDimension * 0.35f)
+/** Chamfered 12dp Y2K Folder Shape */
+fun slid3ChamferShape(cutDp: Dp = 12.dp) = GenericShape { size, _ ->
+    val c = cutDp.value * 2.5f
     moveTo(0f, 0f)
-    lineTo(size.width - cut, 0f)
-    lineTo(size.width, cut)
+    lineTo(size.width - c, 0f)
+    lineTo(size.width, c)
     lineTo(size.width, size.height)
     lineTo(0f, size.height)
     close()
 }
 
-/** Renders an app ImageBitmap honoring ORIGINAL / MONO / OUTLINE style */
+/** Real App Icon Renderer with ORIGINAL / MONO / OUTLINE visual modes */
 @Composable
 fun Slid3AppIcon(
     bitmap: ImageBitmap?,
     fallbackLetter: String,
     iconStyle: IconStyleMode,
-    size: Dp = 36.dp
+    size: Dp = 36.dp,
+    modifier: Modifier = Modifier
 ) {
     val pal = LocalSlid3Palette.current
-    val filter = when (iconStyle) {
-        IconStyleMode.ORIGINAL -> null
-        IconStyleMode.MONO -> ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(0f) })
-        IconStyleMode.OUTLINE -> ColorFilter.tint(Color.White, BlendMode.SrcIn)
-    }
+    val shape = RoundedCornerShape(8.dp)
     Box(
         contentAlignment = Alignment.Center,
-        modifier = Modifier
+        modifier = modifier
             .size(size)
-            .clip(RoundedCornerShape(6.dp))
-            .background(if (bitmap == null) pal.cobalt else Color.Transparent)
+            .clip(shape)
+            .background(
+                when (iconStyle) {
+                    IconStyleMode.OUTLINE -> Color.Transparent
+                    IconStyleMode.MONO -> pal.navyDeep
+                    IconStyleMode.ORIGINAL -> pal.navyDeep.copy(alpha = 0.45f)
+                }
+            )
             .border(
-                width = if (iconStyle == IconStyleMode.OUTLINE) 1.5.dp else 0.dp,
-                color = if (iconStyle == IconStyleMode.OUTLINE) Color.White else Color.Transparent,
-                shape = RoundedCornerShape(6.dp)
+                width = if (iconStyle == IconStyleMode.OUTLINE) 1.5.dp else 1.dp,
+                color = if (iconStyle == IconStyleMode.OUTLINE) pal.accent2 else Color.White.copy(alpha = 0.28f),
+                shape = shape
             )
     ) {
         if (bitmap != null) {
+            val filter = when (iconStyle) {
+                IconStyleMode.MONO -> ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(0f) })
+                IconStyleMode.OUTLINE -> ColorFilter.tint(pal.accent2, BlendMode.SrcAtop)
+                IconStyleMode.ORIGINAL -> null
+            }
             Image(
                 bitmap = bitmap,
-                contentDescription = fallbackLetter,
+                contentDescription = null,
                 colorFilter = filter,
-                modifier = Modifier.fillMaxSize().padding(if (iconStyle == IconStyleMode.OUTLINE) 4.dp else 0.dp)
+                modifier = Modifier.fillMaxSize().padding(3.dp)
             )
         } else {
             Text(
                 text = fallbackLetter.take(1).uppercase(),
                 color = Color.White,
-                fontWeight = FontWeight.Black,
-                fontSize = (size.value * 0.44f).sp
+                fontFamily = pal.displayFont,
+                fontWeight = FontWeight.Bold,
+                fontStyle = FontStyle.Italic,
+                fontSize = (size.value * 0.42f).sp
             )
         }
     }
 }
 
-/** 1-Color Kinetic TDR Micro-Barcode */
+/** Micro Barcode Motif */
 @Composable
 fun Slid3MicroBarcode(modifier: Modifier = Modifier, color: Color = Color.White.copy(alpha = 0.72f)) {
-    val widths = listOf(2f, 4f, 1.5f, 3f, 1.5f, 5f, 2f, 1.5f, 3.5f, 2f, 4f, 1.5f, 2.5f)
-    Row(horizontalArrangement = Arrangement.spacedBy(2.dp), modifier = modifier.height(14.dp)) {
-        widths.forEach { w ->
-            Box(modifier = Modifier.width(w.dp).fillMaxHeight().background(color))
+    Canvas(modifier = modifier.width(46.dp).height(12.dp)) {
+        val widths = floatArrayOf(2f, 1f, 3f, 1f, 1f, 2f, 3f, 1f, 2f, 1f, 3f, 2f)
+        var x = 0f
+        widths.forEachIndexed { idx, w ->
+            val px = w * 1.6f
+            if (idx % 2 == 0) drawRect(color, Offset(x, 0f), Size(px, size.height))
+            x += px + 1.4f
         }
     }
 }
 
-/**
- * Cool Pure Flat Y2K / Kinetic TDR Creator Watermark Badge: VISEGU -> https://vickysegu.github.io
- */
+/** Clean VISEGU Watermark Footer */
 @Composable
 fun Slid3ViseguWatermark(
     onOpenPortfolio: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val pal = LocalSlid3Palette.current
-    val shape = RoundedCornerShape(pal.cornerRadiusDp.dp)
-    Box(
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
         modifier = modifier
             .fillMaxWidth()
-            .padding(top = 6.dp)
-            .background(pal.navyDeep, shape)
-            .border(1.5.dp, pal.orange, shape)
+            .background(pal.navyDeep, RoundedCornerShape(8.dp))
+            .border(1.dp, pal.accent2.copy(alpha = 0.35f), RoundedCornerShape(8.dp))
             .clickable(onClick = onOpenPortfolio)
-            .padding(horizontal = 12.dp, vertical = 10.dp)
+            .padding(horizontal = 12.dp, vertical = 9.dp)
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Box(
-                        modifier = Modifier
-                            .background(pal.orange, RoundedCornerShape(2.dp))
-                            .padding(horizontal = 5.dp, vertical = 1.dp)
-                    ) {
-                        Text(
-                            text = "DEV // SYS",
-                            color = Color.White,
-                            fontFamily = FontFamily.Monospace,
-                            fontWeight = FontWeight.Black,
-                            fontSize = 8.sp
-                        )
-                    }
-                    Text(
-                        text = "VISEGU",
-                        color = Color.White,
-                        fontFamily = pal.displayFont,
-                        fontWeight = FontWeight.Black,
-                        fontStyle = FontStyle.Italic,
-                        fontSize = 15.sp,
-                        letterSpacing = 2.4.sp
-                    )
-                }
-                Text(
-                    text = "vickysegu.github.io ↗",
-                    color = pal.cyan,
-                    fontFamily = FontFamily.Monospace,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 10.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Slid3MicroBarcode(color = Color.White.copy(alpha = 0.8f))
-                Text(
-                    text = "[SLID3 OS v7.14]",
-                    color = Color.White.copy(alpha = 0.55f),
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 8.sp
-                )
-            }
+        Column {
+            Text(
+                text = "BY VISEGU · SLID3",
+                color = pal.accent2,
+                fontFamily = pal.displayFont,
+                fontWeight = FontWeight.Bold,
+                fontStyle = FontStyle.Italic,
+                fontSize = 11.sp,
+                letterSpacing = 1.2.sp
+            )
+            Text(
+                text = "vickysegu.github.io",
+                color = Color.White.copy(alpha = 0.75f),
+                fontSize = 10.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
+        Slid3MicroBarcode(color = pal.accent2.copy(alpha = 0.8f))
     }
 }

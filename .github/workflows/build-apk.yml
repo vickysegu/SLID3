@@ -29,13 +29,18 @@ jobs:
           gradle-version: '8.9'
 
       - name: Build SLID3 APK
-        run: ./gradlew assembleRelease --no-daemon --stacktrace
+        run: gradle assembleDebug --no-daemon --stacktrace
 
       - name: Prepare APK Filename
         id: pkg
         run: |
-          APK_NAME="SLID3-v1.0.0-release.apk"
-          cp app/build/outputs/apk/release/app-release-unsigned.apk "${APK_NAME}"
+          if [[ "${GITHUB_REF}" == refs/tags/* ]]; then
+            TAG="${GITHUB_REF#refs/tags/}"
+            APK_NAME="SLID3-${TAG}.apk"
+          else
+            APK_NAME="SLID3-v1.0.0-debug.apk"
+          fi
+          cp app/build/outputs/apk/debug/app-debug.apk "${APK_NAME}"
           echo "apk_name=${APK_NAME}" >> "$GITHUB_OUTPUT"
 
       - name: Upload APK Artifact
@@ -45,3 +50,9 @@ jobs:
           path: ${{ steps.pkg.outputs.apk_name }}
           retention-days: 30
 
+      - name: Publish GitHub Release on Tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: ${{ steps.pkg.outputs.apk_name }}
+          generate_release_notes: true

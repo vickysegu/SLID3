@@ -22,6 +22,7 @@ class LauncherPreferences(private val context: Context) {
         val PRESET = stringPreferencesKey("preset_id")
         val COBALT = longPreferencesKey("cobalt_hex")
         val ORANGE = longPreferencesKey("orange_hex")
+        val ACCENT2 = longPreferencesKey("accent2_hex")
         val NAVY = longPreferencesKey("navy_hex")
         val SCANLINE = floatPreferencesKey("scanline_alpha")
         val SHADOW = floatPreferencesKey("hard_shadow_dp")
@@ -50,13 +51,14 @@ class LauncherPreferences(private val context: Context) {
 
     val stateFlow: Flow<LauncherStateData> = context.slid3DataStore.data.map { p ->
         LauncherStateData(
-            presetId = p[Keys.PRESET] ?: "slid3_vector",
-            cobaltHex = p[Keys.COBALT] ?: 0xFF2E53A8,
-            orangeHex = p[Keys.ORANGE] ?: 0xFFE86A28,
-            navyHex = p[Keys.NAVY] ?: 0xFF151A48,
-            scanlineAlpha = p[Keys.SCANLINE] ?: 0.08f,
+            presetId = p[Keys.PRESET] ?: "slid3",
+            cobaltHex = p[Keys.COBALT] ?: 0xFF1E46B8,
+            orangeHex = p[Keys.ORANGE] ?: 0xFFFF5A1F,
+            accent2Hex = p[Keys.ACCENT2] ?: 0xFFC8FF2E,
+            navyHex = p[Keys.NAVY] ?: 0xFF090E2B,
+            scanlineAlpha = p[Keys.SCANLINE] ?: 0.14f,
             hardShadowDp = p[Keys.SHADOW] ?: 4f,
-            cornerRadiusDp = p[Keys.RADIUS] ?: 6f,
+            cornerRadiusDp = p[Keys.RADIUS] ?: 12f,
             bgMode = runCatching { BgStyleMode.valueOf(p[Keys.BG_MODE] ?: "GRID") }.getOrDefault(BgStyleMode.GRID),
             iconStyle = runCatching { IconStyleMode.valueOf(p[Keys.ICON_STYLE] ?: "ORIGINAL") }.getOrDefault(IconStyleMode.ORIGINAL),
             fontMode = runCatching { FontStyleMode.valueOf(p[Keys.FONT_MODE] ?: "Y2K") }.getOrDefault(FontStyleMode.Y2K),

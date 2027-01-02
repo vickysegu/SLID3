@@ -43,20 +43,29 @@ data class NotifItem(
 data class ThemePreset(
     val id: String,
     val name: String,
+    val subtitle: String,
     val cobaltHex: Long,
     val orangeHex: Long,
-    val navyHex: Long
+    val accent2Hex: Long,
+    val navyHex: Long,
+    val bgMode: BgStyleMode = BgStyleMode.GRID,
+    val scanlineAlpha: Float = 0.14f,
+    val cornerRadiusDp: Float = 12f,
+    val iconStyle: IconStyleMode = IconStyleMode.ORIGINAL,
+    val fontMode: FontStyleMode = FontStyleMode.Y2K,
+    val gridCols: Int = 4
 )
 
 @Immutable
 data class LauncherStateData(
-    val presetId: String = "slid3_vector",
-    val cobaltHex: Long = 0xFF2E53A8,
-    val orangeHex: Long = 0xFFE86A28,
-    val navyHex: Long = 0xFF151A48,
-    val scanlineAlpha: Float = 0.08f,
+    val presetId: String = "slid3",
+    val cobaltHex: Long = 0xFF1E46B8,
+    val orangeHex: Long = 0xFFFF5A1F,
+    val accent2Hex: Long = 0xFFC8FF2E,
+    val navyHex: Long = 0xFF090E2B,
+    val scanlineAlpha: Float = 0.14f,
     val hardShadowDp: Float = 4f,
-    val cornerRadiusDp: Float = 6f,
+    val cornerRadiusDp: Float = 12f,
     val bgMode: BgStyleMode = BgStyleMode.GRID,
     val iconStyle: IconStyleMode = IconStyleMode.ORIGINAL,
     val fontMode: FontStyleMode = FontStyleMode.Y2K,
@@ -77,15 +86,109 @@ data class LauncherStateData(
     val leftHanded: Boolean = false,
     val soundOn: Boolean = true,
     val stageWidgetIndex: Int = 0,
-    val quickNote: String = "SLID3 · Pure Flat Y2K"
+    val quickNote: String = "SLID3 · Kinetic Android Launcher"
 )
 
 object Slid3Presets {
     val ALL = listOf(
-        ThemePreset("slid3_vector", "SLID3 CLASSIC", 0xFF2E53A8, 0xFFE86A28, 0xFF151A48),
-        ThemePreset("jet_set", "JET SET", 0xFF0E9F6E, 0xFFF59E0B, 0xFF0B2520),
-        ThemePreset("dreamcast", "DREAMCAST", 0xFF2563EB, 0xFFFF6B00, 0xFF11183C),
-        ThemePreset("wip3out_tdr", "WIP3OUT TDR", 0xFF334155, 0xFFF97316, 0xFF0F172A),
-        ThemePreset("amoled", "AMOLED", 0xFF1E293B, 0xFF38BDF8, 0xFF000000)
+        ThemePreset(
+            id = "slid3",
+            name = "SLID3 VECTOR",
+            subtitle = "Cobalt · Orange · Lime",
+            cobaltHex = 0xFF1E46B8,
+            orangeHex = 0xFFFF5A1F,
+            accent2Hex = 0xFFC8FF2E,
+            navyHex = 0xFF090E2B,
+            bgMode = BgStyleMode.GRID,
+            scanlineAlpha = 0.14f,
+            cornerRadiusDp = 12f,
+            iconStyle = IconStyleMode.ORIGINAL,
+            fontMode = FontStyleMode.Y2K
+        ),
+        ThemePreset(
+            id = "acid",
+            name = "ACID CYBER",
+            subtitle = "Obsidian · Acid Lime",
+            cobaltHex = 0xFF19331E,
+            orangeHex = 0xFFC8FF2E,
+            accent2Hex = 0xFFC8FF2E,
+            navyHex = 0xFF060D08,
+            bgMode = BgStyleMode.GRID,
+            scanlineAlpha = 0.12f,
+            cornerRadiusDp = 10f,
+            iconStyle = IconStyleMode.MONO,
+            fontMode = FontStyleMode.Y2K
+        ),
+        ThemePreset(
+            id = "classic",
+            name = "COBALT CLASSIC",
+            subtitle = "Kobalt · Flat Y2K",
+            cobaltHex = 0xFF2E53A8,
+            orangeHex = 0xFFE86A28,
+            accent2Hex = 0xFF38BDF8,
+            navyHex = 0xFF151A48,
+            bgMode = BgStyleMode.GRID,
+            scanlineAlpha = 0.22f,
+            cornerRadiusDp = 10f,
+            iconStyle = IconStyleMode.ORIGINAL,
+            fontMode = FontStyleMode.Y2K
+        ),
+        ThemePreset(
+            id = "wipeout",
+            name = "SLATE 99",
+            subtitle = "Slate · Minimalis",
+            cobaltHex = 0xFF57534E,
+            orangeHex = 0xFFF97316,
+            accent2Hex = 0xFFFBBF24,
+            navyHex = 0xFF292524,
+            bgMode = BgStyleMode.DUOTONE,
+            scanlineAlpha = 0.10f,
+            cornerRadiusDp = 8f,
+            iconStyle = IconStyleMode.MONO,
+            fontMode = FontStyleMode.MONO
+        ),
+        ThemePreset(
+            id = "minimal",
+            name = "NEO-FLAT",
+            subtitle = "Bersih · Tanpa CRT",
+            cobaltHex = 0xFF2B4C9B,
+            orangeHex = 0xFF38BDF8,
+            accent2Hex = 0xFF93C5FD,
+            navyHex = 0xFF101536,
+            bgMode = BgStyleMode.DUOTONE,
+            scanlineAlpha = 0.0f,
+            cornerRadiusDp = 14f,
+            iconStyle = IconStyleMode.ORIGINAL,
+            fontMode = FontStyleMode.SANS
+        ),
+        ThemePreset(
+            id = "amoled",
+            name = "AMOLED CYBER",
+            subtitle = "Hitam Pekat · Tajam",
+            cobaltHex = 0xFF1E293B,
+            orangeHex = 0xFFFF6B2C,
+            accent2Hex = 0xFFC8FF2E,
+            navyHex = 0xFF000000,
+            bgMode = BgStyleMode.AMOLED,
+            scanlineAlpha = 0.12f,
+            cornerRadiusDp = 10f,
+            iconStyle = IconStyleMode.MONO,
+            fontMode = FontStyleMode.MONO
+        ),
+        ThemePreset(
+            id = "compact",
+            name = "ONE-HAND 5x",
+            subtitle = "Padat · Outline",
+            cobaltHex = 0xFF2E53A8,
+            orangeHex = 0xFFE86A28,
+            accent2Hex = 0xFFFB923C,
+            navyHex = 0xFF151A48,
+            bgMode = BgStyleMode.DUOTONE,
+            scanlineAlpha = 0.18f,
+            cornerRadiusDp = 8f,
+            iconStyle = IconStyleMode.OUTLINE,
+            fontMode = FontStyleMode.Y2K,
+            gridCols = 5
+        )
     )
 }

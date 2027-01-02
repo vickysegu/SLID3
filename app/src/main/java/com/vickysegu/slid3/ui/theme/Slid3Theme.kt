@@ -8,18 +8,36 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
+import com.vickysegu.slid3.R
 import com.vickysegu.slid3.model.FontStyleMode
 import com.vickysegu.slid3.model.LauncherStateData
+
+val ChakraPetchFontFamily = FontFamily(
+    Font(R.font.chakra_petch_medium, FontWeight.Medium, FontStyle.Normal),
+    Font(R.font.chakra_petch_semibold, FontWeight.SemiBold, FontStyle.Normal),
+    Font(R.font.chakra_petch_semibold_italic, FontWeight.SemiBold, FontStyle.Italic),
+    Font(R.font.chakra_petch_bold, FontWeight.Bold, FontStyle.Normal),
+    Font(R.font.chakra_petch_bold, FontWeight.ExtraBold, FontStyle.Normal),
+    Font(R.font.chakra_petch_bold, FontWeight.Black, FontStyle.Normal),
+    Font(R.font.chakra_petch_bold_italic, FontWeight.Bold, FontStyle.Italic),
+    Font(R.font.chakra_petch_bold_italic, FontWeight.ExtraBold, FontStyle.Italic),
+    Font(R.font.chakra_petch_bold_italic, FontWeight.Black, FontStyle.Italic)
+)
 
 @Immutable
 data class Slid3PaletteTokens(
     val cobalt: Color,
     val orange: Color,
+    val accent2: Color,
     val navyBg: Color,
     val navyDeep: Color,
     val surfaceCard: Color,
     val modalBg: Color,
+    val ink: Color,
     val cyan: Color,
     val hardShadowDp: Float,
     val cornerRadiusDp: Float,
@@ -30,17 +48,19 @@ data class Slid3PaletteTokens(
 
 val LocalSlid3Palette = staticCompositionLocalOf {
     Slid3PaletteTokens(
-        cobalt = Color(0xFF2E53A8),
-        orange = Color(0xFFE86A28),
-        navyBg = Color(0xFF151A48),
-        navyDeep = Color(0xFF0B0F36),
-        surfaceCard = Color(0xFF192361),
-        modalBg = Color(0xFF0F143F),
-        cyan = Color(0xFF38BDF8),
+        cobalt = Color(0xFF1E46B8),
+        orange = Color(0xFFFF5A1F),
+        accent2 = Color(0xFFC8FF2E),
+        navyBg = Color(0xFF090E2B),
+        navyDeep = Color(0xFF06091C),
+        surfaceCard = Color(0xFF132054),
+        modalBg = Color(0xFF0D1336),
+        ink = Color(0xFF070A1D),
+        cyan = Color(0xFFC8FF2E),
         hardShadowDp = 4f,
-        cornerRadiusDp = 6f,
-        scanlineAlpha = 0.08f,
-        displayFont = FontFamily.SansSerif,
+        cornerRadiusDp = 12f,
+        scanlineAlpha = 0.14f,
+        displayFont = ChakraPetchFontFamily,
         bodyFont = FontFamily.SansSerif
     )
 }
@@ -52,25 +72,29 @@ fun Slid3LauncherTheme(
 ) {
     val cobalt = Color(state.cobaltHex)
     val orange = Color(state.orangeHex)
+    val accent2 = Color(state.accent2Hex)
     val navyBg = Color(state.navyHex)
-    val navyDeep = lerp(navyBg, Color.Black, 0.42f)
-    val surfaceCard = lerp(navyDeep, cobalt, 0.24f)
-    val modalBg = lerp(navyBg, Color.Black, 0.28f)
+    val navyDeep = if (state.navyHex == 0xFF000000) Color.Black else lerp(navyBg, Color.Black, 0.36f)
+    val surfaceCard = if (state.navyHex == 0xFF000000) Color(0xFF0B111E) else lerp(navyBg, cobalt, 0.24f)
+    val modalBg = if (state.navyHex == 0xFF000000) Color(0xFF080C16) else lerp(navyBg, cobalt, 0.12f)
+    val ink = Color(0xFF070A1D)
 
     val displayFamily = when (state.fontMode) {
         FontStyleMode.MONO -> FontFamily.Monospace
         FontStyleMode.SANS -> FontFamily.SansSerif
-        FontStyleMode.Y2K -> FontFamily.SansSerif
+        FontStyleMode.Y2K -> ChakraPetchFontFamily
     }
 
     val tokens = Slid3PaletteTokens(
         cobalt = cobalt,
         orange = orange,
+        accent2 = accent2,
         navyBg = navyBg,
         navyDeep = navyDeep,
         surfaceCard = surfaceCard,
         modalBg = modalBg,
-        cyan = Color(0xFF38BDF8),
+        ink = ink,
+        cyan = accent2,
         hardShadowDp = state.hardShadowDp,
         cornerRadiusDp = state.cornerRadiusDp,
         scanlineAlpha = state.scanlineAlpha,
@@ -81,15 +105,19 @@ fun Slid3LauncherTheme(
     val colors = darkColorScheme(
         primary = cobalt,
         secondary = orange,
+        tertiary = accent2,
         background = navyBg,
         surface = surfaceCard,
         onPrimary = Color.White,
-        onSecondary = Color.White,
+        onSecondary = ink,
         onBackground = Color.White,
         onSurface = Color.White
     )
 
     CompositionLocalProvider(LocalSlid3Palette provides tokens) {
-        MaterialTheme(colorScheme = colors, content = content)
+        MaterialTheme(
+            colorScheme = colors,
+            content = content
+        )
     }
 }
