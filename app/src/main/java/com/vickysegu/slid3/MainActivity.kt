@@ -1,937 +1,710 @@
 package com.vickysegu.slid3
 
 import android.annotation.SuppressLint
-import android.app.Activity
 import android.app.ActivityOptions
 import android.appwidget.AppWidgetHost
 import android.appwidget.AppWidgetHostView
 import android.appwidget.AppWidgetManager
+import android.appwidget.AppWidgetProviderInfo
 import android.content.BroadcastReceiver
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.graphics.BitmapFactory
 import android.net.Uri
+import android.os.BatteryManager
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.ComponentActivity
-import androidx.activity.OnBackPressedCallback
-import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectDragGestures
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.palette.graphics.Palette
+import androidx.compose.ui.window.Dialog
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
 import com.vickysegu.slid3.audio.Slid3SfxEngine
-import com.vickysegu.slid3.data.AppRepository
-import com.vickysegu.slid3.data.IconPackManager
-import com.vickysegu.slid3.data.LauncherPreferences
-import com.vickysegu.slid3.data.MediaControlManager
-import com.vickysegu.slid3.data.WeatherRepository
+import com.vickysegu.slid3.data.*
 import com.vickysegu.slid3.model.*
 import com.vickysegu.slid3.service.Slid3NotificationListenerService
 import com.vickysegu.slid3.ui.components.Slid3StripedBackdrop
+import com.vickysegu.slid3.ui.components.Slid3VectorWallpaper
 import com.vickysegu.slid3.ui.screens.AllAppsScreen
 import com.vickysegu.slid3.ui.screens.HomeScreen
 import com.vickysegu.slid3.ui.screens.NotifHubScreen
-import com.vickysegu.slid3.ui.screens.SettingsModal
+import com.vickysegu.slid3.ui.screens.SettingsScreen
 import com.vickysegu.slid3.ui.theme.LocalSlid3Palette
 import com.vickysegu.slid3.ui.theme.Slid3LauncherTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import kotlin.math.abs
 
 class MainActivity : ComponentActivity() {
+
+    private lateinit var prefs: LauncherPreferences
+    private lateinit var iconPackMgr: IconPackManager
+    private lateinit var appRepo: AppRepository
+    private lateinit var mediaMgr: MediaControlManager
     private lateinit var sfx: Slid3SfxEngine
+
     private lateinit var appWidgetManager: AppWidgetManager
     private lateinit var appWidgetHost: AppWidgetHost
-    private var backHandlerRef: (() -> Unit)? = null
-    private var homePressRef: (() -> Unit)? = null
+    private val hostId = 31337
 
-    override fun onStart() {
-        super.onStart()
-        runCatching { appWidgetHost.startListening() }
+    private val appsFlow = MutableStateFlow<List<AppEntry>>(emptyList())
+    private val iconCacheFlow = MutableStateFlow<Map<String, ImageBitmap>>(emptyMap())
+    private val iconPacksFlow = MutableStateFlow<List<IconPackInfo>>(emptyList())
+    private val weatherFlow = MutableStateFlow(WeatherInfo())
+    private val mediaFlow = MutableStateFlow(MediaTrackState())
+    private val batteryFlow = MutableStateFlow(100)
+    private val notifPermFlow = MutableStateFlow(false)
+    private val customWidgetViewFlow = MutableStateFlow<AppWidgetHostView?>(null)
+    private val wallpaperBmpFlow = MutableStateFlow<ImageBitmap?>(null)
+    private val showWidget4x1PickerFlow = MutableStateFlow(false)
+
+    private var pendingBindWidgetId: Int = -1
+    private var pendingBindInfo: AppWidgetProviderInfo? = null
+
+    private val wallpaperPicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            runCatching {
+                contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            lifecycleScope.launch {
+                val cur = prefs.stateFlow.first()
+                prefs.save(cur.copy(wallpaperUri = uri.toString(), vectorWallpaper = ""))
+                loadWallpaperBitmap(uri.toString())
+            }
+        }
     }
 
-    override fun onStop() {
-        super.onStop()
-        runCatching { appWidgetHost.stopListening() }
+    private val widgetBindLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
+        val id = pendingBindWidgetId
+        val info = pendingBindInfo
+        if (res.resultCode == RESULT_OK && id >= 0 && info != null) {
+            completeWidgetBinding(id, info)
+        } else if (id >= 0) {
+            appWidgetHost.deleteAppWidgetId(id)
+        }
+        pendingBindWidgetId = -1
+        pendingBindInfo = null
     }
 
-    override fun onNewIntent(intent: Intent) {
-        super.onNewIntent(intent)
-        setIntent(intent)
-        homePressRef?.invoke()
+    private val widgetConfigLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
+        val id = pendingBindWidgetId
+        if (res.resultCode == RESULT_OK && id >= 0) {
+            mountCustomWidget(id)
+        } else if (id >= 0) {
+            appWidgetHost.deleteAppWidgetId(id)
+        }
+        pendingBindWidgetId = -1
+        pendingBindInfo = null
+    }
+
+    private val pkgReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            refreshAppsAndIcons()
+        }
+    }
+
+    private val batteryReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            val level = intent?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
+            val scale = intent?.getIntExtra(BatteryManager.EXTRA_SCALE, 100) ?: 100
+            if (level >= 0 && scale > 0) {
+                batteryFlow.value = (level * 100) / scale
+            }
+        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+
+        prefs = LauncherPreferences(this)
+        iconPackMgr = IconPackManager(this)
+        appRepo = AppRepository(this, iconPackMgr)
+        mediaMgr = MediaControlManager(this)
         sfx = Slid3SfxEngine(this)
+
         appWidgetManager = AppWidgetManager.getInstance(this)
-        appWidgetHost = AppWidgetHost(this, APPWIDGET_HOST_ID)
+        appWidgetHost = AppWidgetHost(this, hostId)
+        appWidgetHost.startListening()
 
-        val prefs = LauncherPreferences(this)
-        val iconPackManager = IconPackManager(this)
-        val appRepo = AppRepository(this, iconPackManager)
-        val mediaCtrl = MediaControlManager(this)
+        registerReceivers()
+        refreshAppsAndIcons()
 
-        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
-            override fun handleOnBackPressed() {
-                backHandlerRef?.invoke()
+        lifecycleScope.launch {
+            val initial = prefs.stateFlow.first()
+            if (initial.customWidgetId >= 0) {
+                mountCustomWidget(initial.customWidgetId, saveToPrefs = false)
             }
-        })
+            if (initial.wallpaperUri.isNotBlank()) {
+                loadWallpaperBitmap(initial.wallpaperUri)
+            }
+            refreshWeather(initial.weatherCity)
+        }
 
         setContent {
-            val scope = rememberCoroutineScope()
-            val ctx = LocalContext.current
-            val state by prefs.stateFlow.collectAsState(initial = LauncherStateData())
-            val liveNotifs by Slid3NotificationListenerService.notifications.collectAsState()
+            val state by prefs.stateFlow.collectAsStateWithLifecycle(initialValue = LauncherStateData())
+            val allApps by appsFlow.collectAsStateWithLifecycle()
+            val iconCache by iconCacheFlow.collectAsStateWithLifecycle()
+            val iconPacks by iconPacksFlow.collectAsStateWithLifecycle()
+            val weather by weatherFlow.collectAsStateWithLifecycle()
+            val mediaState by mediaFlow.collectAsStateWithLifecycle()
+            val batteryPct by batteryFlow.collectAsStateWithLifecycle()
+            val notifPerm by notifPermFlow.collectAsStateWithLifecycle()
+            val customWidgetView by customWidgetViewFlow.collectAsStateWithLifecycle()
+            val wallpaperBmp by wallpaperBmpFlow.collectAsStateWithLifecycle()
+            val show4x1Picker by showWidget4x1PickerFlow.collectAsStateWithLifecycle()
+
+            val notifications by Slid3NotificationListenerService.notifications.collectAsStateWithLifecycle()
 
             var currentScreen by remember { mutableStateOf(LauncherScreen.HOME) }
-            var settingsOpen by remember { mutableStateOf(false) }
-            var searchOpen by remember { mutableStateOf(false) }
-            var longPressedApp by remember { mutableStateOf<AppEntry?>(null) }
-            var allApps by remember { mutableStateOf<List<AppEntry>>(emptyList()) }
-            var installedPacks by remember { mutableStateOf<List<IconPackInfo>>(emptyList()) }
-            var wallpaperBmp by remember { mutableStateOf<ImageBitmap?>(null) }
-            var weatherInfo by remember { mutableStateOf(WeatherInfo()) }
-            var mediaState by remember { mutableStateOf(MediaTrackState()) }
-            var notifListenerEnabled by remember { mutableStateOf(isNotifListenerEnabled(ctx)) }
-            var customWidgetView by remember { mutableStateOf<AppWidgetHostView?>(null) }
-            var pendingWidgetId by remember { mutableIntStateOf(-1) }
-            var pkgRefreshTick by remember { mutableIntStateOf(0) }
+            var showSettings by remember { mutableStateOf(false) }
+            var focusSearch by remember { mutableStateOf(false) }
+            var contextApp by remember { mutableStateOf<AppEntry?>(null) }
+            var hubPeekProgress by remember { mutableFloatStateOf(0f) }
 
-            // Hoisted Cyber-Timer state (survives switching between Home, All Apps, Notif Hub, and Settings)
-            var timerSec by remember { mutableIntStateOf(state.timerDefaultSec) }
-            var timerTotal by remember { mutableIntStateOf(state.timerDefaultSec) }
-            var timerRunning by remember { mutableStateOf(false) }
-            var timerInitialized by remember { mutableStateOf(false) }
-
-            LaunchedEffect(state.timerDefaultSec) {
-                if (!timerInitialized) {
-                    timerSec = state.timerDefaultSec
-                    timerTotal = state.timerDefaultSec
-                    timerInitialized = true
-                }
-            }
-
-            LaunchedEffect(timerRunning) {
-                while (timerRunning && timerSec > 0) {
-                    delay(1000L)
-                    timerSec = (timerSec - 1).coerceAtLeast(0)
-                    if (timerSec == 0) {
-                        timerRunning = false
-                        sfx.confirm(state.soundOn)
-                        sfx.haptic(60L)
-                        Toast.makeText(ctx, "Cyber-Timer selesai!", Toast.LENGTH_SHORT).show()
-                    }
-                }
-            }
-
-            // Live BroadcastReceiver for app installs / uninstalls / updates
-            DisposableEffect(ctx) {
-                val receiver = object : BroadcastReceiver() {
-                    override fun onReceive(context: Context?, intent: Intent?) {
-                        pkgRefreshTick++
-                    }
-                }
-                val filter = IntentFilter().apply {
-                    addAction(Intent.ACTION_PACKAGE_ADDED)
-                    addAction(Intent.ACTION_PACKAGE_REMOVED)
-                    addAction(Intent.ACTION_PACKAGE_CHANGED)
-                    addDataScheme("package")
-                }
-                runCatching {
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                        ctx.registerReceiver(receiver, filter, Context.RECEIVER_EXPORTED)
-                    } else {
-                        ctx.registerReceiver(receiver, filter)
-                    }
-                }
-                onDispose {
-                    runCatching { ctx.unregisterReceiver(receiver) }
-                }
-            }
-
-            // Auto-pause ambient animations & refresh Notification permission on ON_RESUME
-            var animationsActive by remember { mutableStateOf(true) }
-            val lifecycleOwner = LocalLifecycleOwner.current
-            DisposableEffect(lifecycleOwner) {
-                val obs = LifecycleEventObserver { _, ev ->
-                    if (ev == Lifecycle.Event.ON_RESUME) {
-                        animationsActive = true
-                        notifListenerEnabled = isNotifListenerEnabled(ctx)
-                        mediaState = mediaCtrl.readCurrentTrack()
-                    } else if (ev == Lifecycle.Event.ON_PAUSE) {
-                        animationsActive = false
-                    }
-                }
-                lifecycleOwner.lifecycle.addObserver(obs)
-                onDispose { lifecycleOwner.lifecycle.removeObserver(obs) }
-            }
-
-            // Rebuild real Android AppWidgetHostView whenever customWidgetId changes
-            LaunchedEffect(state.customWidgetId) {
-                customWidgetView = if (state.customWidgetId >= 0) {
-                    runCatching {
-                        val info = appWidgetManager.getAppWidgetInfo(state.customWidgetId)
-                        if (info != null) {
-                            appWidgetHost.createView(ctx, state.customWidgetId, info).apply {
-                                setAppWidget(state.customWidgetId, info)
-                                @Suppress("DEPRECATION")
-                                updateAppWidgetSize(null, 320, 96, 360, 110)
-                            }
-                        } else null
-                    }.getOrNull()
-                } else null
-            }
-
-            // Poll active media session every 2s while Home is visible
-            LaunchedEffect(animationsActive, currentScreen) {
-                while (animationsActive && currentScreen == LauncherScreen.HOME) {
-                    mediaState = mediaCtrl.readCurrentTrack()
-                    delay(2000L)
-                }
-            }
-
-            // Wire Back & Hardware Home press handlers
+            // Poll active media session smoothly every 1.5s
             LaunchedEffect(Unit) {
-                backHandlerRef = {
-                    when {
-                        longPressedApp != null -> longPressedApp = null
-                        settingsOpen -> settingsOpen = false
-                        searchOpen -> searchOpen = false
-                        currentScreen != LauncherScreen.HOME -> currentScreen = LauncherScreen.HOME
+                while (true) {
+                    mediaFlow.value = mediaMgr.readCurrentTrack()
+                    delay(1500L)
+                }
+            }
+
+            // Undo dismiss toast state for Notif Hub
+            var dismissedUndoItem by remember { mutableStateOf<NotifItem?>(null) }
+            var locallyHiddenNotifKeys by remember { mutableStateOf<Set<String>>(emptySet()) }
+
+            LaunchedEffect(dismissedUndoItem) {
+                if (dismissedUndoItem != null) {
+                    delay(4000L)
+                    val target = dismissedUndoItem
+                    if (target != null) {
+                        Slid3NotificationListenerService.dismiss(target.key)
+                        dismissedUndoItem = null
                     }
                 }
-                homePressRef = {
-                    longPressedApp = null
-                    settingsOpen = false
-                    searchOpen = false
-                    currentScreen = LauncherScreen.HOME
+            }
+
+            // Refresh icon cache whenever selected icon pack or app list changes
+            LaunchedEffect(state.iconPackPackage, allApps) {
+                if (allApps.isNotEmpty()) {
+                    loadIconsForApps(allApps, state.iconPackPackage)
                 }
             }
 
-            // Live Open-Meteo weather fetch whenever city changes
-            LaunchedEffect(state.weatherCity) {
-                weatherInfo = WeatherRepository.fetchWeatherForCity(state.weatherCity)
-            }
-
-            // Reload installed apps & icon packs on change or package install/uninstall
-            LaunchedEffect(state.categoryOverrides, state.iconPackPackage, pkgRefreshTick) {
-                installedPacks = withContext(Dispatchers.IO) { iconPackManager.discoverInstalledPacks() }
-                appRepo.clearIconCacheIfPackChanged(state.iconPackPackage)
-                allApps = appRepo.loadInstalledApps(state.categoryOverrides)
-            }
-
-            // Downsampled wallpaper loader
-            LaunchedEffect(state.wallpaperUri) {
-                wallpaperBmp = if (state.wallpaperUri.isBlank()) null else withContext(Dispatchers.IO) {
-                    runCatching {
-                        val uri = Uri.parse(state.wallpaperUri)
-                        val opts = BitmapFactory.Options().apply { inSampleSize = 2 }
-                        ctx.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opts)?.asImageBitmap() }
-                    }.getOrNull()
+            // Auto-populate initial favorites once if empty
+            LaunchedEffect(allApps, state.favorites) {
+                if (allApps.isNotEmpty() && state.favorites.isEmpty()) {
+                    val starter = allApps.take(7).map { it.packageName }
+                    prefs.save(state.copy(favorites = starter))
                 }
             }
 
-            // Custom Android Widget Configuration & Picker Launchers
-            val configureWidgetLauncher = rememberLauncherForActivityResult(
-                ActivityResultContracts.StartActivityForResult()
-            ) { result ->
-                val wid = result.data?.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, pendingWidgetId) ?: pendingWidgetId
-                if (result.resultCode == Activity.RESULT_OK && wid >= 0) {
-                    if (state.customWidgetId >= 0 && state.customWidgetId != wid) {
-                        runCatching { appWidgetHost.deleteAppWidgetId(state.customWidgetId) }
-                    }
-                    scope.launch { prefs.save(state.copy(customWidgetId = wid)) }
-                    Toast.makeText(ctx, "Custom Widget berhasil dipasang!", Toast.LENGTH_SHORT).show()
-                } else if (wid >= 0) {
-                    runCatching { appWidgetHost.deleteAppWidgetId(wid) }
-                }
-                pendingWidgetId = -1
+            val visibleNotifications = remember(notifications, locallyHiddenNotifKeys) {
+                notifications.filter { it.key !in locallyHiddenNotifKeys }
             }
 
-            val pickWidgetLauncher = rememberLauncherForActivityResult(
-                ActivityResultContracts.StartActivityForResult()
-            ) { result ->
-                val wid = result.data?.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, pendingWidgetId) ?: pendingWidgetId
-                if (result.resultCode == Activity.RESULT_OK && wid >= 0) {
-                    val info = appWidgetManager.getAppWidgetInfo(wid)
-                    if (info?.configure != null) {
-                        val cfgIntent = Intent(AppWidgetManager.ACTION_APPWIDGET_CONFIGURE).apply {
-                            component = info.configure
-                            putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, wid)
-                        }
-                        runCatching { configureWidgetLauncher.launch(cfgIntent) }.onFailure {
-                            scope.launch { prefs.save(state.copy(customWidgetId = wid)) }
-                        }
-                    } else {
-                        if (state.customWidgetId >= 0 && state.customWidgetId != wid) {
-                            runCatching { appWidgetHost.deleteAppWidgetId(state.customWidgetId) }
-                        }
-                        scope.launch { prefs.save(state.copy(customWidgetId = wid)) }
-                        Toast.makeText(ctx, "Custom Widget berhasil dipasang!", Toast.LENGTH_SHORT).show()
-                        pendingWidgetId = -1
-                    }
-                } else {
-                    if (wid >= 0) runCatching { appWidgetHost.deleteAppWidgetId(wid) }
-                    pendingWidgetId = -1
-                }
-            }
-
-            fun startPickCustomWidget() {
-                runCatching {
-                    val newId = appWidgetHost.allocateAppWidgetId()
-                    pendingWidgetId = newId
-                    val pickIntent = Intent(AppWidgetManager.ACTION_APPWIDGET_PICK).apply {
-                        putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, newId)
-                    }
-                    pickWidgetLauncher.launch(pickIntent)
-                }.onFailure {
-                    Toast.makeText(ctx, "Picker widget tidak tersedia di perangkat ini", Toast.LENGTH_SHORT).show()
-                }
-            }
-
-            fun removeCustomWidget() {
-                if (state.customWidgetId >= 0) {
-                    runCatching { appWidgetHost.deleteAppWidgetId(state.customWidgetId) }
-                    scope.launch { prefs.save(state.copy(customWidgetId = -1)) }
-                }
-            }
-
-            val wallpaperPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-                if (uri != null) {
-                    runCatching { ctx.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
-                    scope.launch {
-                        val extracted = withContext(Dispatchers.IO) {
-                            runCatching {
-                                val opts = BitmapFactory.Options().apply { inSampleSize = 4 }
-                                val bmp = ctx.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opts) }
-                                bmp?.let { Palette.from(it).generate() }
-                            }.getOrNull()
-                        }
-                        val newCobalt = extracted?.getVibrantColor(state.cobaltHex.toInt())?.toLong()?.and(0xFFFFFFFFL) ?: state.cobaltHex
-                        val newOrange = extracted?.getLightVibrantColor(state.orangeHex.toInt())?.toLong()?.and(0xFFFFFFFFL) ?: state.orangeHex
-                        val newNavy = extracted?.getDarkMutedColor(state.navyHex.toInt())?.toLong()?.and(0xFFFFFFFFL) ?: state.navyHex
-                        prefs.save(state.copy(wallpaperUri = uri.toString(), cobaltHex = newCobalt, orangeHex = newOrange, navyHex = newNavy))
-                    }
-                }
+            val notifCounts = remember(visibleNotifications) {
+                visibleNotifications.groupingBy { it.packageName }.eachCount()
             }
 
             val favoriteApps = remember(allApps, state.favorites, state.hiddenApps) {
-                val visible = allApps.filter { it.packageName !in state.hiddenApps }
-                val pinned = state.favorites.mapNotNull { pkg -> visible.firstOrNull { it.packageName == pkg } }
-                if (pinned.isNotEmpty()) pinned.take(6) else visible.take(5)
+                val byPkg = allApps.filter { it.packageName !in state.hiddenApps }.associateBy { it.packageName }
+                state.favorites.mapNotNull { byPkg[it] }
             }
 
-            fun launchApp(app: AppEntry) {
-                sfx.confirm(state.soundOn)
-                val launchIntent = ctx.packageManager.getLaunchIntentForPackage(app.packageName)
-                if (launchIntent != null) {
-                    launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    ctx.startActivity(launchIntent)
-                    val updatedRecents = (listOf(app.packageName) + state.recentApps.filterNot { it == app.packageName }).take(8)
-                    scope.launch { prefs.save(state.copy(recentApps = updatedRecents)) }
-                }
-            }
-
-            // Fixed for Android 14/15 (targetSdk = 35) Background Activity Launch + reliable fallback
-            fun openNotifItem(item: NotifItem) {
-                sfx.confirm(state.soundOn)
-                val pi = item.contentIntent
-                var opened = false
-                if (pi != null) {
-                    opened = runCatching {
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                            val opts = ActivityOptions.makeBasic()
-                                .setPendingIntentBackgroundActivityStartMode(
-                                    ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED
-                                )
-                            pi.send(ctx, 0, null, null, null, null, opts.toBundle())
-                        } else {
-                            pi.send()
-                        }
-                        true
-                    }.getOrDefault(false)
-                }
-                if (!opened) {
-                    val fallback = ctx.packageManager.getLaunchIntentForPackage(item.packageName)
-                    if (fallback != null) {
-                        fallback.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                        runCatching { ctx.startActivity(fallback) }
-                    } else {
-                        Toast.makeText(ctx, "Tidak bisa membuka ${item.appName}", Toast.LENGTH_SHORT).show()
-                    }
+            BackHandler(enabled = showSettings || currentScreen != LauncherScreen.HOME) {
+                when {
+                    showSettings -> showSettings = false
+                    currentScreen != LauncherScreen.HOME -> currentScreen = LauncherScreen.HOME
                 }
             }
 
             Slid3LauncherTheme(state = state) {
                 val pal = LocalSlid3Palette.current
                 val density = LocalDensity.current
-                val screenWidthPx = with(density) { LocalConfiguration.current.screenWidthDp.dp.toPx() }
-
-                var dragDx by remember { mutableFloatStateOf(0f) }
-                var dragDy by remember { mutableFloatStateOf(0f) }
-                var peekScrubLocked by remember { mutableStateOf(false) }
-                var peekScrubIndex by remember { mutableIntStateOf(-1) }
-                var pointerY by remember { mutableFloatStateOf(0f) }
-
-                val visibleNotifs = remember(liveNotifs, state.mutedNotifApps, state.pinnedNotifApps) {
-                    liveNotifs.filter { it.packageName !in state.mutedNotifApps }
-                        .sortedBy { if (it.packageName in state.pinnedNotifApps) 0 else 1 }
-                }
 
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .pointerInput(currentScreen, visibleNotifs) {
-                            detectDragGestures(
-                                onDragStart = { offset ->
-                                    dragDx = 0f
-                                    dragDy = 0f
-                                    peekScrubLocked = false
-                                    peekScrubIndex = -1
-                                    pointerY = offset.y
-                                },
-                                onDrag = { change, dragAmount ->
-                                    dragDx += dragAmount.x
-                                    dragDy += dragAmount.y
-                                    pointerY = change.position.y
-                                    if (currentScreen == LauncherScreen.HOME && !peekScrubLocked && dragDx in 90f..260f && abs(dragDy) > 36f) {
-                                        peekScrubLocked = true
-                                    }
-                                    if (peekScrubLocked && visibleNotifs.isNotEmpty()) {
-                                        val topOffset = with(density) { 104.dp.toPx() }
-                                        val rowH = with(density) { 58.dp.toPx() }
-                                        val idx = ((pointerY - topOffset) / rowH).toInt()
-                                        val clamped = if (idx in visibleNotifs.indices) idx else -1
-                                        if (clamped != peekScrubIndex) {
-                                            peekScrubIndex = clamped
-                                            if (clamped >= 0) {
-                                                sfx.tick(state.soundOn)
-                                                sfx.haptic(8L)
+                        .pointerInput(currentScreen, showSettings) {
+                            if (showSettings) return@pointerInput
+                            val slopPx = with(density) { 12.dp.toPx() }
+                            val appsCommitPx = with(density) { 64.dp.toPx() }
+                            val hubPeekStartPx = with(density) { 42.dp.toPx() }
+                            val hubCommitPx = with(density) { 115.dp.toPx() }
+
+                            awaitEachGesture {
+                                val down = awaitFirstDown(requireUnconsumed = false)
+                                var totalX = 0f
+                                var totalY = 0f
+                                var axisLockedHorizontal = false
+                                var axisLockedVertical = false
+
+                                while (true) {
+                                    val event = awaitPointerEvent()
+                                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                    if (!change.pressed) break
+
+                                    val dx = change.position.x - change.previousPosition.x
+                                    val dy = change.position.y - change.previousPosition.y
+                                    totalX += dx
+                                    totalY += dy
+
+                                    if (!axisLockedHorizontal && !axisLockedVertical) {
+                                        if (abs(totalX) > slopPx || abs(totalY) > slopPx) {
+                                            if (abs(totalX) > abs(totalY) * 1.15f) {
+                                                axisLockedHorizontal = true
+                                            } else {
+                                                axisLockedVertical = true
                                             }
                                         }
                                     }
-                                },
-                                onDragEnd = {
+
+                                    if (axisLockedHorizontal && currentScreen == LauncherScreen.HOME && totalX > hubPeekStartPx) {
+                                        hubPeekProgress = ((totalX - hubPeekStartPx) / (hubCommitPx - hubPeekStartPx)).coerceIn(0f, 1f)
+                                    }
+                                }
+
+                                if (axisLockedHorizontal) {
                                     when (currentScreen) {
                                         LauncherScreen.HOME -> {
-                                            if (peekScrubLocked && peekScrubIndex in visibleNotifs.indices) {
-                                                sfx.haptic(14L)
-                                                openNotifItem(visibleNotifs[peekScrubIndex])
-                                            } else if (!peekScrubLocked && dragDx > 240f) {
-                                                sfx.confirm(state.soundOn)
-                                                currentScreen = LauncherScreen.NOTIF_HUB
-                                            } else if (dragDx < -120f) {
-                                                sfx.confirm(state.soundOn)
+                                            if (totalX <= -appsCommitPx) {
+                                                sfx.tick(state.soundOn)
                                                 currentScreen = LauncherScreen.ALL_APPS
-                                            } else if (dragDy > 160f && abs(dragDx) < 90f) {
-                                                expandSystemControlCenter(ctx)
+                                            } else if (totalX >= hubCommitPx) {
+                                                sfx.tick(state.soundOn)
+                                                currentScreen = LauncherScreen.NOTIF_HUB
                                             }
                                         }
                                         LauncherScreen.ALL_APPS -> {
-                                            if (dragDx > 120f) {
+                                            if (totalX >= appsCommitPx) {
                                                 sfx.back(state.soundOn)
                                                 currentScreen = LauncherScreen.HOME
                                             }
                                         }
                                         LauncherScreen.NOTIF_HUB -> {
-                                            if (dragDx < -120f) {
+                                            if (totalX <= -appsCommitPx) {
                                                 sfx.back(state.soundOn)
                                                 currentScreen = LauncherScreen.HOME
-                                            } else if (dragDy > 160f && abs(dragDx) < 90f) {
-                                                expandSystemControlCenter(ctx)
                                             }
                                         }
                                     }
-                                    dragDx = 0f
-                                    dragDy = 0f
-                                    peekScrubLocked = false
-                                    peekScrubIndex = -1
-                                },
-                                onDragCancel = {
-                                    dragDx = 0f
-                                    dragDy = 0f
-                                    peekScrubLocked = false
-                                    peekScrubIndex = -1
                                 }
-                            )
+                                hubPeekProgress = 0f
+                            }
                         }
                 ) {
-                    // 1) Persistent Background (Grid + Optional Custom Wallpaper)
-                    Slid3StripedBackdrop()
-                    if (wallpaperBmp != null) {
+                    // 1. Base Backdrop (3dp BRC Stripes / Frosted / Duotone / AMOLED)
+                    Slid3StripedBackdrop(bgMode = state.bgMode)
+
+                    // 2. Built-in HTML Vector Wallpaper OR Gallery Photo Wallpaper
+                    if (state.vectorWallpaper.isNotBlank()) {
+                        Slid3VectorWallpaper(
+                            kind = state.vectorWallpaper,
+                            wallMode = state.wallpaperMode,
+                            dimAlpha = state.wallpaperDim
+                        )
+                    } else if (wallpaperBmp != null) {
                         Image(
                             bitmap = wallpaperBmp!!,
                             contentDescription = null,
                             contentScale = ContentScale.Crop,
+                            colorFilter = if (state.wallpaperMode == WallpaperMode.DUOTONE) {
+                                ColorFilter.tint(pal.cobalt.copy(alpha = 0.55f), BlendMode.Color)
+                            } else null,
                             modifier = Modifier.fillMaxSize()
                         )
-                        Box(modifier = Modifier.fillMaxSize().background(Color.Black.copy(alpha = state.wallpaperDim)))
+                        Canvas(modifier = Modifier.fillMaxSize()) {
+                            drawRect(pal.navyDeep.copy(alpha = state.wallpaperDim.coerceIn(0f, 0.85f)))
+                            if (state.wallpaperMode == WallpaperMode.GRID) {
+                                val step = 20.dp.toPx()
+                                val gColor = Color.White.copy(alpha = 0.08f)
+                                var gx = 0f
+                                while (gx < size.width) { drawLine(gColor, Offset(gx, 0f), Offset(gx, size.height), 1.dp.toPx()); gx += step }
+                                var gy = 0f
+                                while (gy < size.height) { drawLine(gColor, Offset(0f, gy), Offset(size.width, gy), 1.dp.toPx()); gy += step }
+                            }
+                        }
                     }
 
-                    // 2) Anchored Home Screen
-                    val homeScale = when {
-                        currentScreen == LauncherScreen.HOME && dragDx < -20f -> (1f - (abs(dragDx) / screenWidthPx).coerceIn(0f, 1f) * 0.045f)
-                        currentScreen == LauncherScreen.HOME && (dragDx > 20f || peekScrubLocked) -> 0.965f
-                        else -> 1f
-                    }
-                    if (currentScreen == LauncherScreen.HOME || (currentScreen != LauncherScreen.HOME && abs(dragDx) > 12f)) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .graphicsLayer {
-                                    scaleX = homeScale
-                                    scaleY = homeScale
-                                }
-                        ) {
-                            HomeScreen(
+                    // 3. Main Animated Screen Switcher (HOME / ALL_APPS / NOTIF_HUB)
+                    AnimatedContent(
+                        targetState = currentScreen,
+                        transitionSpec = {
+                            val toRight = targetState == LauncherScreen.ALL_APPS ||
+                                (initialState == LauncherScreen.NOTIF_HUB && targetState == LauncherScreen.HOME)
+                            if (toRight) {
+                                (slideInHorizontally { it / 3 } + fadeIn()) togetherWith (slideOutHorizontally { -it / 3 } + fadeOut())
+                            } else {
+                                (slideInHorizontally { -it / 3 } + fadeIn()) togetherWith (slideOutHorizontally { it / 3 } + fadeOut())
+                            }
+                        },
+                        label = "screenSwitch"
+                    ) { screen ->
+                        when (screen) {
+                            LauncherScreen.HOME -> HomeScreen(
                                 state = state,
                                 favoriteApps = favoriteApps,
-                                notifs = visibleNotifs,
-                                weather = weatherInfo,
+                                iconCache = iconCache,
+                                notifCounts = notifCounts,
+                                notifications = visibleNotifications,
+                                notifPermissionGranted = notifPerm,
                                 mediaState = mediaState,
-                                notifListenerEnabled = notifListenerEnabled,
+                                weather = weather,
+                                batteryPct = batteryPct,
                                 customWidgetView = customWidgetView,
-                                iconLoader = { appRepo.loadAppIcon(it) },
-                                animationsActive = animationsActive && currentScreen == LauncherScreen.HOME,
-                                onCycleStageWidget = { delta ->
-                                    val count = state.stageWidgets.size.coerceAtLeast(1)
-                                    val next = ((state.stageWidgetIndex + delta) % count + count) % count
+                                onLaunchApp = { app -> launchAppAndRecord(app, state) },
+                                onAppLongPress = { app -> contextApp = app },
+                                onOpenAllApps = {
                                     sfx.tick(state.soundOn)
-                                    scope.launch { prefs.save(state.copy(stageWidgetIndex = next)) }
+                                    currentScreen = LauncherScreen.ALL_APPS
                                 },
-                                onOpenHub = { sfx.confirm(state.soundOn); currentScreen = LauncherScreen.NOTIF_HUB },
-                                onOpenSearch = { sfx.confirm(state.soundOn); searchOpen = true; currentScreen = LauncherScreen.ALL_APPS },
-                                onOpenSettings = { sfx.confirm(state.soundOn); settingsOpen = true },
-                                onLaunchApp = ::launchApp,
-                                onLongPressApp = { sfx.haptic(12L); longPressedApp = it },
-                                onOpenNotif = ::openNotifItem,
-                                onOpenNotifListenerSettings = {
-                                    runCatching { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
-                                },
-                                onRefreshWeather = {
+                                onOpenNotifHub = {
                                     sfx.tick(state.soundOn)
-                                    scope.launch {
-                                        val fresh = WeatherRepository.fetchWeatherForCity(state.weatherCity)
-                                        weatherInfo = fresh
-                                        val status = if (fresh.isLive) {
-                                            "${fresh.cityName}: ${fresh.icon} ${fresh.tempC}°C · ${fresh.condition} (${fresh.humidity}%)"
-                                        } else {
-                                            "${fresh.cityName}: Cuaca offline · ${fresh.tempC}°C"
-                                        }
-                                        Toast.makeText(ctx, status, Toast.LENGTH_SHORT).show()
-                                    }
+                                    currentScreen = LauncherScreen.NOTIF_HUB
                                 },
-                                onMediaPlayPause = {
-                                    sfx.tick(state.soundOn)
-                                    mediaCtrl.togglePlayPause()
-                                    scope.launch {
-                                        delay(280L)
-                                        mediaState = mediaCtrl.readCurrentTrack()
-                                    }
+                                onOpenSettings = {
+                                    sfx.confirm(state.soundOn)
+                                    showSettings = true
                                 },
-                                onMediaNext = {
+                                onOpenSearch = {
                                     sfx.tick(state.soundOn)
-                                    mediaCtrl.nextTrack()
-                                    scope.launch {
-                                        delay(320L)
-                                        mediaState = mediaCtrl.readCurrentTrack()
-                                    }
+                                    focusSearch = true
+                                    currentScreen = LauncherScreen.ALL_APPS
+                                },
+                                onOpenNotifPermission = { openNotifAccessSettings() },
+                                onStageIndexChange = { newIdx ->
+                                    sfx.tick(state.soundOn)
+                                    lifecycleScope.launch { prefs.save(state.copy(stageWidgetIndex = newIdx)) }
                                 },
                                 onMediaPrev = {
-                                    sfx.tick(state.soundOn)
-                                    mediaCtrl.prevTrack()
-                                    scope.launch {
-                                        delay(320L)
-                                        mediaState = mediaCtrl.readCurrentTrack()
+                                    mediaMgr.prevTrack()
+                                    mediaFlow.value = mediaMgr.readCurrentTrack()
+                                },
+                                onMediaPlayPause = {
+                                    mediaMgr.togglePlayPause()
+                                    mediaFlow.value = mediaMgr.readCurrentTrack()
+                                },
+                                onMediaNext = {
+                                    mediaMgr.nextTrack()
+                                    mediaFlow.value = mediaMgr.readCurrentTrack()
+                                },
+                                onOpenMusicApp = { openActiveMediaApp(mediaState.packageName) },
+                                onSaveQuickNote = { note ->
+                                    lifecycleScope.launch { prefs.save(state.copy(quickNote = note)) }
+                                },
+                                onSaveWeatherCity = { city ->
+                                    lifecycleScope.launch {
+                                        prefs.save(state.copy(weatherCity = city))
+                                        refreshWeather(city)
                                     }
                                 },
-                                onOpenMediaApp = {
-                                    if (mediaState.packageName.isNotBlank()) {
-                                        ctx.packageManager.getLaunchIntentForPackage(mediaState.packageName)?.let { intent ->
-                                            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                            runCatching { ctx.startActivity(intent) }
-                                        }
-                                    }
+                                onSaveTimerDefault = { sec ->
+                                    lifecycleScope.launch { prefs.save(state.copy(timerDefaultSec = sec)) }
                                 },
-                                timerSec = timerSec,
-                                timerTotal = timerTotal,
-                                timerRunning = timerRunning,
-                                onTimerToggle = {
-                                    sfx.tick(state.soundOn)
-                                    if (timerSec <= 0) timerSec = timerTotal
-                                    timerRunning = !timerRunning
-                                },
-                                onTimerAdjust = { deltaSec ->
-                                    sfx.tick(state.soundOn)
-                                    timerSec = (timerSec + deltaSec).coerceIn(10, 10800)
-                                    timerTotal = maxOf(timerTotal, timerSec)
-                                },
-                                onTimerReset = {
-                                    sfx.back(state.soundOn)
-                                    timerRunning = false
-                                    timerSec = state.timerDefaultSec
-                                    timerTotal = state.timerDefaultSec
-                                },
-                                onTimerSetCustom = { newSec ->
-                                    sfx.confirm(state.soundOn)
-                                    timerRunning = false
-                                    timerSec = newSec
-                                    timerTotal = newSec
-                                    scope.launch { prefs.save(state.copy(timerDefaultSec = newSec)) }
-                                },
-                                onUpdateQuickNote = { newNote ->
-                                    sfx.confirm(state.soundOn)
-                                    scope.launch { prefs.save(state.copy(quickNote = newNote)) }
-                                },
-                                onPickCustomWidget = ::startPickCustomWidget,
-                                onRemoveCustomWidget = ::removeCustomWidget,
-                                onScrubTick = { sfx.tick(state.soundOn) }
+                                onPickCustomWidget = { showWidget4x1PickerFlow.value = true },
+                                onPullControlCenter = { expandSystemStatusBar() }
                             )
-                        }
-                    }
 
-                    // 3) Blade Kanan - All Apps
-                    val showingAllApps = currentScreen == LauncherScreen.ALL_APPS || (currentScreen == LauncherScreen.HOME && dragDx < -24f)
-                    if (showingAllApps) {
-                        val offsetX = when {
-                            currentScreen == LauncherScreen.HOME -> (screenWidthPx + dragDx).coerceAtLeast(0f)
-                            dragDx > 0f -> dragDx
-                            else -> 0f
-                        }
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .graphicsLayer { translationX = offsetX }
-                                .background(pal.navyBg)
-                                .border(width = if (offsetX > 0f) 3.dp else 0.dp, color = pal.orange)
-                        ) {
-                            Slid3StripedBackdrop()
-                            AllAppsScreen(
+                            LauncherScreen.ALL_APPS -> AllAppsScreen(
                                 state = state,
                                 allApps = allApps,
-                                notifs = visibleNotifs,
-                                searchOpen = searchOpen,
-                                onSearchOpenChange = { searchOpen = it },
-                                iconLoader = { appRepo.loadAppIcon(it) },
-                                onToggleMode = {
-                                    val next = if (state.allAppsMode == AllAppsMode.LIST) AllAppsMode.GRID else AllAppsMode.LIST
+                                iconCache = iconCache,
+                                notifCounts = notifCounts,
+                                initialFocusSearch = focusSearch,
+                                onSearchFocusConsumed = { focusSearch = false },
+                                onLaunchApp = { app -> launchAppAndRecord(app, state) },
+                                onAppLongPress = { app -> contextApp = app },
+                                onToggleFavorite = { pkg ->
+                                    sfx.confirm(state.soundOn)
+                                    val nextFavs = if (pkg in state.favorites) state.favorites - pkg else state.favorites + pkg
+                                    lifecycleScope.launch { prefs.save(state.copy(favorites = nextFavs)) }
+                                },
+                                onModeChange = { mode ->
                                     sfx.tick(state.soundOn)
-                                    scope.launch { prefs.save(state.copy(allAppsMode = next)) }
+                                    lifecycleScope.launch { prefs.save(state.copy(allAppsMode = mode)) }
                                 },
                                 onToggleRecentCollapsed = {
-                                    sfx.tick(state.soundOn)
-                                    scope.launch { prefs.save(state.copy(recentCollapsed = !state.recentCollapsed)) }
+                                    lifecycleScope.launch { prefs.save(state.copy(recentCollapsed = !state.recentCollapsed)) }
                                 },
-                                onCycleGridCols = {
-                                    val next = if (state.gridCols >= 5) 3 else state.gridCols + 1
-                                    sfx.tick(state.soundOn)
-                                    scope.launch { prefs.save(state.copy(gridCols = next)) }
-                                },
-                                onLaunchApp = ::launchApp,
-                                onLongPressApp = { sfx.haptic(12L); longPressedApp = it }
+                                onBackHome = {
+                                    sfx.back(state.soundOn)
+                                    currentScreen = LauncherScreen.HOME
+                                }
                             )
-                        }
-                    }
 
-                    // 4) Full Notif Hub
-                    if (currentScreen == LauncherScreen.NOTIF_HUB) {
-                        val offsetX = if (dragDx < 0f) dragDx else 0f
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .graphicsLayer { translationX = offsetX }
-                                .background(pal.navyBg)
-                        ) {
-                            Slid3StripedBackdrop()
-                            NotifHubScreen(
+                            LauncherScreen.NOTIF_HUB -> NotifHubScreen(
                                 state = state,
-                                notifs = liveNotifs,
-                                notifListenerEnabled = notifListenerEnabled,
-                                onOpenNotif = ::openNotifItem,
-                                onDismissNotif = { Slid3NotificationListenerService.dismiss(it.key); sfx.back(state.soundOn) },
-                                onSendQuickReply = { item, msg ->
-                                    if (Slid3NotificationListenerService.sendQuickReply(item, msg)) {
-                                        sfx.confirm(state.soundOn)
-                                        Toast.makeText(ctx, "Balasan terkirim ke ${item.sender}", Toast.LENGTH_SHORT).show()
+                                notifications = visibleNotifications,
+                                permissionGranted = notifPerm,
+                                onOpenNotif = { item -> openNotification(item) },
+                                onDismissNotif = { item ->
+                                    locallyHiddenNotifKeys = locallyHiddenNotifKeys + item.key
+                                    dismissedUndoItem = item
+                                },
+                                onClearAll = {
+                                    Slid3NotificationListenerService.clearAll()
+                                    locallyHiddenNotifKeys = emptySet()
+                                    dismissedUndoItem = null
+                                },
+                                onQuickReply = { item, reply ->
+                                    val ok = Slid3NotificationListenerService.sendQuickReply(item, reply)
+                                    if (ok) {
+                                        Toast.makeText(this@MainActivity, "Balasan terkirim.", Toast.LENGTH_SHORT).show()
                                     }
                                 },
                                 onTogglePinApp = { pkg ->
-                                    sfx.tick(state.soundOn)
-                                    val nextPins = if (pkg in state.pinnedNotifApps) state.pinnedNotifApps - pkg else state.pinnedNotifApps + pkg
-                                    scope.launch { prefs.save(state.copy(pinnedNotifApps = nextPins)) }
+                                    val next = if (pkg in state.pinnedNotifApps) state.pinnedNotifApps - pkg else state.pinnedNotifApps + pkg
+                                    lifecycleScope.launch { prefs.save(state.copy(pinnedNotifApps = next)) }
                                 },
-                                onMuteApp = { pkg ->
+                                onToggleMuteApp = { pkg ->
+                                    val next = if (pkg in state.mutedNotifApps) state.mutedNotifApps - pkg else state.mutedNotifApps + pkg
+                                    lifecycleScope.launch { prefs.save(state.copy(mutedNotifApps = next)) }
+                                },
+                                onRequestPermission = { openNotifAccessSettings() },
+                                onBackHome = {
                                     sfx.back(state.soundOn)
-                                    scope.launch { prefs.save(state.copy(mutedNotifApps = state.mutedNotifApps + pkg)) }
-                                    Toast.makeText(ctx, "Notif aplikasi dibisukan (bisa unmute di Pengaturan)", Toast.LENGTH_SHORT).show()
-                                },
-                                onClearAll = { Slid3NotificationListenerService.clearAll(); sfx.back(state.soundOn) },
-                                onOpenNotifListenerSettings = {
-                                    runCatching { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
-                                },
-                                onOpenSettings = { sfx.confirm(state.soundOn); settingsOpen = true }
+                                    currentScreen = LauncherScreen.HOME
+                                }
                             )
                         }
                     }
 
-                    // 5) Classic Hub Peek + Axis-Locked Vertical Scrub
-                    if (currentScreen == LauncherScreen.HOME && (dragDx > 24f || peekScrubLocked)) {
-                        val progress = if (peekScrubLocked) 1f else (dragDx / 240f).coerceIn(0f, 1f)
-                        val isCommit = !peekScrubLocked && dragDx >= 240f
-                        val peekW = with(density) { (screenWidthPx * 0.78f).toDp().coerceAtMost(295.dp) }
-                        Column(
+                    // 4. Hub Peek Overlay when dragging right between 42dp..115dp on Home
+                    if (hubPeekProgress > 0.05f && currentScreen == LauncherScreen.HOME) {
+                        Box(
                             modifier = Modifier
-                                .fillMaxHeight()
-                                .width(peekW)
-                                .graphicsLayer { translationX = if (peekScrubLocked) 0f else (-size.width + progress * size.width) }
-                                .background(pal.navyDeep)
-                                .border(3.dp, if (isCommit) pal.orange else pal.cobalt)
-                                .statusBarsPadding()
+                                .align(Alignment.CenterStart)
+                                .padding(start = 10.dp)
+                                .width(220.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(pal.navyDeep.copy(alpha = 0.94f))
+                                .border(2.dp, pal.orange, RoundedCornerShape(10.dp))
                                 .padding(12.dp)
                         ) {
-                            Box(modifier = Modifier.fillMaxWidth().height(3.dp).background(Color.White.copy(alpha = 0.15f))) {
-                                Box(modifier = Modifier.fillMaxWidth(progress).fillMaxHeight().background(if (isCommit) pal.orange else pal.cyan))
-                            }
-                            Row(
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)
-                            ) {
-                                Text("HUB PEEK ↘", color = Color.White, fontWeight = FontWeight.Black, fontStyle = FontStyle.Italic, fontSize = 12.sp)
+                            Column {
                                 Text(
-                                    text = if (isCommit) "[LEPAS ↗ FULL]" else "[${visibleNotifs.size} AKTIF]",
-                                    color = if (isCommit) pal.orange else pal.cyan,
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.Bold
+                                    text = "NOTIF PEEK (${visibleNotifications.size})",
+                                    color = pal.accent2,
+                                    fontFamily = pal.displayFont,
+                                    fontWeight = FontWeight.Bold,
+                                    fontStyle = FontStyle.Italic,
+                                    fontSize = 11.sp
                                 )
-                            }
-                            Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.weight(1f)) {
-                                if (visibleNotifs.isEmpty()) {
-                                    Text("ALL CLEAR // NO SIGNAL", color = pal.cyan, fontWeight = FontWeight.Bold, fontSize = 11.sp, modifier = Modifier.padding(top = 24.dp))
+                                Spacer(modifier = Modifier.height(6.dp))
+                                if (visibleNotifications.isEmpty()) {
+                                    Text("Kotak masuk bersih.", color = Color.White.copy(alpha = 0.78f), fontSize = 11.sp)
                                 } else {
-                                    visibleNotifs.take(7).forEachIndexed { idx, n ->
-                                        val sel = peekScrubLocked && idx == peekScrubIndex
-                                        Column(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .background(if (sel) pal.orange else pal.surfaceCard, RoundedCornerShape(4.dp))
-                                                .border(1.dp, if (sel) Color.White else Color.White.copy(alpha = 0.2f), RoundedCornerShape(4.dp))
-                                                .padding(horizontal = 8.dp, vertical = 6.dp)
-                                        ) {
-                                            Row(horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
-                                                Text(n.sender, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                                                Text(if (sel) "BUKA ↗" else n.timeLabel, color = Color.White.copy(alpha = 0.85f), fontSize = 9.sp)
-                                            }
-                                            Text(n.text, color = Color.White.copy(alpha = 0.88f), fontSize = 10.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                        }
+                                    visibleNotifications.take(3).forEach { n ->
+                                        Text(
+                                            text = "${n.appName}: ${n.sender}",
+                                            color = Color.White,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 11.sp,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
                                     }
                                 }
                             }
+                        }
+                    }
+
+                    // 5. Undo Dismiss Toast in Notif Hub
+                    AnimatedVisibility(
+                        visible = dismissedUndoItem != null,
+                        enter = fadeIn(),
+                        exit = fadeOut(),
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .navigationBarsPadding()
+                            .padding(bottom = 68.dp, start = 16.dp, end = 16.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(pal.navyDeep)
+                                .border(1.5.dp, pal.accent2, RoundedCornerShape(8.dp))
+                                .padding(horizontal = 14.dp, vertical = 10.dp)
+                        ) {
                             Text(
-                                text = if (peekScrubLocked) "↕ LEPAS DI NOTIF UNTUK BUKA" else "↕ SCRUB PILIH · → FULL HUB",
-                                color = Color.White.copy(alpha = 0.7f),
-                                fontSize = 9.5.sp,
-                                fontWeight = FontWeight.Bold
+                                text = "Notifikasi dihapus",
+                                color = Color.White,
+                                fontFamily = pal.displayFont,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 12.sp
+                            )
+                            Text(
+                                text = "URUNGKAN",
+                                color = pal.orange,
+                                fontFamily = pal.displayFont,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 12.sp,
+                                modifier = Modifier.clickable {
+                                    val restored = dismissedUndoItem
+                                    if (restored != null) {
+                                        locallyHiddenNotifKeys = locallyHiddenNotifKeys - restored.key
+                                    }
+                                    dismissedUndoItem = null
+                                }
                             )
                         }
                     }
 
-                    // 6) Long-Press App Context Modal (Pin Home, Pindah Kategori, Sembunyikan, App Info)
-                    longPressedApp?.let { app ->
-                        val isFav = app.packageName in state.favorites
-                        val isHidden = app.packageName in state.hiddenApps
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .background(Color.Black.copy(alpha = 0.65f))
-                                .clickable { longPressedApp = null }
-                                .padding(24.dp)
-                        ) {
-                            Column(
-                                verticalArrangement = Arrangement.spacedBy(8.dp),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .background(pal.modalBg, RoundedCornerShape(8.dp))
-                                    .border(2.dp, Color.White, RoundedCornerShape(8.dp))
-                                    .clickable(enabled = false) {}
-                                    .padding(14.dp)
-                            ) {
-                                Text(app.label.uppercase(), color = Color.White, fontWeight = FontWeight.Black, fontStyle = FontStyle.Italic, fontSize = 15.sp)
-                                ModalActionBtn(if (isFav) "★ LEPAS DARI HOME" else "☆ PIN KE HOME (MAX 6)", pal.orange) {
-                                    val nextFavs = if (isFav) state.favorites - app.packageName else (listOf(app.packageName) + state.favorites).take(6)
-                                    scope.launch { prefs.save(state.copy(favorites = nextFavs)) }
-                                    longPressedApp = null
-                                }
-                                if (isFav && state.favorites.size > 1) {
-                                    val curIdx = state.favorites.indexOf(app.packageName)
-                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                                        Text(
-                                            text = "▲ NAIK",
-                                            color = Color.White,
-                                            fontWeight = FontWeight.Black,
-                                            fontSize = 11.sp,
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .background(pal.cobalt, RoundedCornerShape(4.dp))
-                                                .border(1.dp, Color.White.copy(alpha = 0.4f), RoundedCornerShape(4.dp))
-                                                .clickable {
-                                                    if (curIdx > 0) {
-                                                        val list = state.favorites.toMutableList()
-                                                        val item = list.removeAt(curIdx)
-                                                        list.add(curIdx - 1, item)
-                                                        scope.launch { prefs.save(state.copy(favorites = list)) }
-                                                    }
-                                                }
-                                                .padding(horizontal = 10.dp, vertical = 8.dp)
-                                        )
-                                        Text(
-                                            text = "▼ TURUN",
-                                            color = Color.White,
-                                            fontWeight = FontWeight.Black,
-                                            fontSize = 11.sp,
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .background(pal.cobalt, RoundedCornerShape(4.dp))
-                                                .border(1.dp, Color.White.copy(alpha = 0.4f), RoundedCornerShape(4.dp))
-                                                .clickable {
-                                                    if (curIdx in 0 until state.favorites.lastIndex) {
-                                                        val list = state.favorites.toMutableList()
-                                                        val item = list.removeAt(curIdx)
-                                                        list.add(curIdx + 1, item)
-                                                        scope.launch { prefs.save(state.copy(favorites = list)) }
-                                                    }
-                                                }
-                                                .padding(horizontal = 10.dp, vertical = 8.dp)
-                                        )
-                                    }
-                                }
-                                Text(
-                                    text = "PINDAH KATEGORI (SAAT INI: ${app.category}):",
-                                    color = pal.accent2,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 9.5.sp
-                                )
-                                Row(
-                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
-                                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
-                                ) {
-                                    state.customCategories.forEach { cat ->
-                                        val isCur = app.category == cat
-                                        Text(
-                                            text = cat,
-                                            color = if (isCur) pal.ink else Color.White,
-                                            fontWeight = FontWeight.Bold,
-                                            fontSize = 9.5.sp,
-                                            modifier = Modifier
-                                                .background(if (isCur) pal.accent2 else pal.navyDeep, RoundedCornerShape(4.dp))
-                                                .border(1.dp, if (isCur) pal.accent2 else Color.White.copy(alpha = 0.3f), RoundedCornerShape(4.dp))
-                                                .clickable {
-                                                    val nextOverrides = state.categoryOverrides.toMutableMap().apply {
-                                                        put(app.packageName, cat)
-                                                    }
-                                                    scope.launch { prefs.save(state.copy(categoryOverrides = nextOverrides)) }
-                                                    longPressedApp = null
-                                                }
-                                                .padding(horizontal = 8.dp, vertical = 5.dp)
-                                        )
-                                    }
-                                }
-                                ModalActionBtn(if (isHidden) "↺ TAMPILKAN APP" else "⊘ SEMBUNYIKAN APP", pal.cobalt) {
-                                    val nextHidden = if (isHidden) state.hiddenApps - app.packageName else state.hiddenApps + app.packageName
-                                    scope.launch { prefs.save(state.copy(hiddenApps = nextHidden)) }
-                                    longPressedApp = null
-                                }
-                                ModalActionBtn("ⓘ INFO APLIKASI ANDROID", pal.surfaceCard) {
-                                    runCatching {
-                                        startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${app.packageName}")))
-                                    }
-                                    longPressedApp = null
-                                }
-                            }
-                        }
-                    }
-
-                    // 7) 4-Tab Functional Settings Studio + VISEGU Watermark
-                    if (settingsOpen) {
-                        SettingsModal(
+                    // 6. Settings Studio Overlay
+                    AnimatedVisibility(
+                        visible = showSettings,
+                        enter = fadeIn(),
+                        exit = fadeOut()
+                    ) {
+                        SettingsScreen(
                             state = state,
-                            allApps = allApps,
-                            installedIconPacks = installedPacks,
-                            onUpdateState = { next -> scope.launch { prefs.save(next) } },
-                            onPickWallpaper = { wallpaperPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
-                            onClearWallpaper = { scope.launch { prefs.save(state.copy(wallpaperUri = "")) } },
-                            onPickCustomWidget = ::startPickCustomWidget,
-                            onRemoveCustomWidget = ::removeCustomWidget,
-                            onOpenHomeRoleSettings = { runCatching { startActivity(Intent(Settings.ACTION_HOME_SETTINGS)) } },
-                            onOpenNotifListenerSettings = { runCatching { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) } },
-                            onOpenControlCenter = { settingsOpen = false; expandSystemControlCenter(ctx) },
+                            installedIconPacks = iconPacks,
+                            onUpdateState = { next -> lifecycleScope.launch { prefs.save(next) } },
+                            onPickWallpaper = { wallpaperPicker.launch(arrayOf("image/*")) },
+                            onClearWallpaper = {
+                                wallpaperBmpFlow.value = null
+                                lifecycleScope.launch { prefs.save(state.copy(wallpaperUri = "", vectorWallpaper = "")) }
+                            },
+                            onPickCustomWidget = { showWidget4x1PickerFlow.value = true },
+                            onRemoveCustomWidget = { removeCustomWidget(state) },
+                            onOpenDefaultLauncherSettings = {
+                                startActivity(Intent(Settings.ACTION_HOME_SETTINGS))
+                            },
+                            onOpenNotifSettings = { openNotifAccessSettings() },
                             onExportJson = {
                                 val json = prefs.exportToJson(state)
-                                val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                cm.setPrimaryClip(ClipData.newPlainText("SLID3_Theme_JSON", json))
-                                Toast.makeText(ctx, "JSON Tema disalin ke Clipboard!", Toast.LENGTH_SHORT).show()
+                                val cm = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
+                                cm.setPrimaryClip(ClipData.newPlainText("SLID3 Theme", json))
+                                Toast.makeText(this@MainActivity, "Backup JSON tema disalin ke clipboard.", Toast.LENGTH_SHORT).show()
                             },
-                            onImportJson = {
-                                val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                val raw = cm.primaryClip?.getItemAt(0)?.coerceToText(ctx)?.toString().orEmpty()
-                                val imported = prefs.importFromJson(raw, state)
-                                if (imported != null) {
-                                    sfx.confirm(state.soundOn)
-                                    scope.launch { prefs.save(imported) }
-                                    Toast.makeText(ctx, "JSON Tema berhasil diimpor!", Toast.LENGTH_SHORT).show()
-                                } else {
-                                    sfx.back(state.soundOn)
-                                    Toast.makeText(ctx, "Clipboard tidak berisi JSON tema SLID3 yang valid", Toast.LENGTH_SHORT).show()
-                                }
+                            onResetDefault = {
+                                removeCustomWidget(state)
+                                wallpaperBmpFlow.value = null
+                                lifecycleScope.launch { prefs.save(LauncherStateData(favorites = state.favorites)) }
                             },
-                            onResetDefaults = { scope.launch { prefs.save(LauncherStateData()) } },
-                            onOpenViseguPortfolio = {
+                            onOpenPortfolio = {
                                 runCatching {
                                     startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://vickysegu.github.io")))
                                 }
                             },
-                            onClose = { settingsOpen = false }
+                            onClose = { showSettings = false }
+                        )
+                    }
+
+                    // 7. In-App 4x1 Custom Widget Picker Modal (strictly 1-row 4x1 widgets)
+                    if (show4x1Picker) {
+                        Widget4x1PickerDialog(
+                            providers = get4x1WidgetProviders(),
+                            onSelect = { info ->
+                                showWidget4x1PickerFlow.value = false
+                                bind4x1Widget(info)
+                            },
+                            onDismiss = { showWidget4x1PickerFlow.value = false }
+                        )
+                    }
+
+                    // 8. App Long-Press Context Dialog
+                    if (contextApp != null) {
+                        val target = contextApp!!
+                        val isFav = target.packageName in state.favorites
+                        AppContextDialog(
+                            app = target,
+                            isFavorite = isFav,
+                            categories = state.customCategories,
+                            onLaunch = {
+                                contextApp = null
+                                launchAppAndRecord(target, state)
+                            },
+                            onToggleFav = {
+                                val next = if (isFav) state.favorites - target.packageName else state.favorites + target.packageName
+                                lifecycleScope.launch { prefs.save(state.copy(favorites = next)) }
+                                contextApp = null
+                            },
+                            onAssignCategory = { cat ->
+                                val nextMap = state.categoryOverrides.toMutableMap().apply { put(target.packageName, cat) }
+                                lifecycleScope.launch { prefs.save(state.copy(categoryOverrides = nextMap)) }
+                                contextApp = null
+                            },
+                            onHide = {
+                                lifecycleScope.launch {
+                                    prefs.save(
+                                        state.copy(
+                                            hiddenApps = state.hiddenApps + target.packageName,
+                                            favorites = state.favorites - target.packageName
+                                        )
+                                    )
+                                }
+                                contextApp = null
+                            },
+                            onAppInfo = {
+                                contextApp = null
+                                runCatching {
+                                    startActivity(
+                                        Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                                            data = Uri.fromParts("package", target.packageName, null)
+                                        }
+                                    )
+                                }
+                            },
+                            onDismiss = { contextApp = null }
                         )
                     }
                 }
@@ -939,44 +712,406 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        notifPermFlow.value = isNotificationServiceEnabled()
+        mediaFlow.value = mediaMgr.readCurrentTrack()
+    }
+
     override fun onDestroy() {
         super.onDestroy()
+        runCatching { unregisterReceiver(pkgReceiver) }
+        runCatching { unregisterReceiver(batteryReceiver) }
+        runCatching { appWidgetHost.stopListening() }
         sfx.release()
     }
 
-    companion object {
-        private const val APPWIDGET_HOST_ID = 0x534C4944
+    private fun registerReceivers() {
+        val pkgFilter = IntentFilter().apply {
+            addAction(Intent.ACTION_PACKAGE_ADDED)
+            addAction(Intent.ACTION_PACKAGE_REMOVED)
+            addAction(Intent.ACTION_PACKAGE_CHANGED)
+            addDataScheme("package")
+        }
+        ContextCompat.registerReceiver(this, pkgReceiver, pkgFilter, ContextCompat.RECEIVER_EXPORTED)
+        ContextCompat.registerReceiver(this, batteryReceiver, IntentFilter(Intent.ACTION_BATTERY_CHANGED), ContextCompat.RECEIVER_NOT_EXPORTED)
     }
-}
 
-private fun isNotifListenerEnabled(context: Context): Boolean = runCatching {
-    val flat = Settings.Secure.getString(context.contentResolver, "enabled_notification_listeners") ?: ""
-    flat.contains(context.packageName)
-}.getOrDefault(false)
+    private fun refreshAppsAndIcons() {
+        lifecycleScope.launch(Dispatchers.IO) {
+            val cur = prefs.stateFlow.first()
+            val apps = appRepo.loadInstalledApps(cur.categoryOverrides)
+            val packs = iconPackMgr.discoverInstalledPacks()
+            appsFlow.value = apps
+            iconPacksFlow.value = packs
+        }
+    }
 
-@Composable
-private fun ModalActionBtn(label: String, bg: Color, onClick: () -> Unit) {
-    Text(
-        text = label,
-        color = Color.White,
-        fontWeight = FontWeight.Black,
-        fontSize = 11.5.sp,
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(bg, RoundedCornerShape(4.dp))
-            .border(1.dp, Color.White.copy(alpha = 0.45f), RoundedCornerShape(4.dp))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 10.dp)
-    )
-}
+    private fun loadIconsForApps(apps: List<AppEntry>, packPkg: String) {
+        lifecycleScope.launch(Dispatchers.IO) {
+            appRepo.clearIconCacheIfPackChanged(packPkg)
+            val map = LinkedHashMap<String, ImageBitmap>(apps.size)
+            for (app in apps) {
+                val bmp = appRepo.loadAppIcon(app)
+                if (bmp != null) map[app.packageName] = bmp
+            }
+            iconCacheFlow.value = map
+        }
+    }
 
-@SuppressLint("WrongConstant", "PrivateApi")
-private fun expandSystemControlCenter(context: Context) {
-    runCatching {
-        val sbService = context.getSystemService("statusbar")
-        val statusBarManager = Class.forName("android.app.StatusBarManager")
-        val expand = runCatching { statusBarManager.getMethod("expandSettingsPanel") }
-            .getOrElse { statusBarManager.getMethod("expandNotificationsPanel") }
-        expand.invoke(sbService)
+    private fun refreshWeather(city: String) {
+        lifecycleScope.launch(Dispatchers.IO) {
+            weatherFlow.value = WeatherRepository.fetchWeatherForCity(city)
+        }
+    }
+
+    private fun loadWallpaperBitmap(uriStr: String) {
+        lifecycleScope.launch(Dispatchers.IO) {
+            val bmp = runCatching {
+                contentResolver.openInputStream(Uri.parse(uriStr))?.use { stream ->
+                    BitmapFactory.decodeStream(stream)?.asImageBitmap()
+                }
+            }.getOrNull()
+            wallpaperBmpFlow.value = bmp
+        }
+    }
+
+    private fun launchAppAndRecord(app: AppEntry, state: LauncherStateData) {
+        sfx.confirm(state.soundOn)
+        val launched = runCatching {
+            val intent = packageManager.getLaunchIntentForPackage(app.packageName) ?: return@runCatching false
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            startActivity(intent)
+            true
+        }.getOrDefault(false)
+        if (launched) {
+            val updatedRecents = (listOf(app.packageName) + state.recentApps.filter { it != app.packageName }).take(8)
+            lifecycleScope.launch { prefs.save(state.copy(recentApps = updatedRecents)) }
+        }
+    }
+
+    private fun openActiveMediaApp(pkg: String) {
+        if (pkg.isNotBlank()) {
+            val intent = packageManager.getLaunchIntentForPackage(pkg)
+            if (intent != null) {
+                startActivity(intent)
+                return
+            }
+        }
+        runCatching {
+            startActivity(Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_MUSIC))
+        }
+    }
+
+    /**
+     * Filter installed Android AppWidgets strictly to 4x1 (1-row height) widgets.
+     */
+    private fun get4x1WidgetProviders(): List<AppWidgetProviderInfo> {
+        return appWidgetManager.installedProviders
+            .filter { info ->
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    val cellH = info.targetCellHeight
+                    (cellH == 1) || (cellH == 0 && info.minHeight <= 115)
+                } else {
+                    info.minHeight <= 115
+                }
+            }
+            .sortedBy { it.loadLabel(packageManager).lowercase() }
+    }
+
+    private fun bind4x1Widget(info: AppWidgetProviderInfo) {
+        val newId = appWidgetHost.allocateAppWidgetId()
+        val allowed = appWidgetManager.bindAppWidgetIdIfAllowed(newId, info.provider)
+        if (allowed) {
+            completeWidgetBinding(newId, info)
+        } else {
+            pendingBindWidgetId = newId
+            pendingBindInfo = info
+            val bindIntent = Intent(AppWidgetManager.ACTION_APPWIDGET_BIND).apply {
+                putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, newId)
+                putExtra(AppWidgetManager.EXTRA_APPWIDGET_PROVIDER, info.provider)
+            }
+            widgetBindLauncher.launch(bindIntent)
+        }
+    }
+
+    private fun completeWidgetBinding(widgetId: Int, info: AppWidgetProviderInfo) {
+        if (info.configure != null) {
+            pendingBindWidgetId = widgetId
+            pendingBindInfo = info
+            val cfgIntent = Intent(AppWidgetManager.ACTION_APPWIDGET_CONFIGURE).apply {
+                component = info.configure
+                putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widgetId)
+            }
+            runCatching { widgetConfigLauncher.launch(cfgIntent) }
+                .onFailure { mountCustomWidget(widgetId) }
+        } else {
+            mountCustomWidget(widgetId)
+        }
+    }
+
+    private fun mountCustomWidget(widgetId: Int, saveToPrefs: Boolean = true) {
+        val info = appWidgetManager.getAppWidgetInfo(widgetId) ?: return
+        val hostView = appWidgetHost.createView(applicationContext, widgetId, info)
+        hostView.setAppWidget(widgetId, info)
+        customWidgetViewFlow.value = hostView
+        if (saveToPrefs) {
+            lifecycleScope.launch {
+                val cur = prefs.stateFlow.first()
+                if (cur.customWidgetId >= 0 && cur.customWidgetId != widgetId) {
+                    runCatching { appWidgetHost.deleteAppWidgetId(cur.customWidgetId) }
+                }
+                prefs.save(cur.copy(customWidgetId = widgetId))
+            }
+        }
+    }
+
+    private fun removeCustomWidget(state: LauncherStateData) {
+        if (state.customWidgetId >= 0) {
+            runCatching { appWidgetHost.deleteAppWidgetId(state.customWidgetId) }
+        }
+        customWidgetViewFlow.value = null
+        lifecycleScope.launch { prefs.save(state.copy(customWidgetId = -1)) }
+    }
+
+    private fun openNotification(item: NotifItem) {
+        val pi = item.contentIntent
+        if (pi != null) {
+            runCatching {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                    val opts = ActivityOptions.makeBasic()
+                        .setPendingIntentBackgroundActivityStartMode(ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED)
+                    pi.send(this, 0, null, null, null, null, opts.toBundle())
+                } else {
+                    pi.send()
+                }
+            }.onFailure {
+                packageManager.getLaunchIntentForPackage(item.packageName)?.let { startActivity(it) }
+            }
+        } else {
+            packageManager.getLaunchIntentForPackage(item.packageName)?.let { startActivity(it) }
+        }
+    }
+
+    private fun isNotificationServiceEnabled(): Boolean {
+        val flat = Settings.Secure.getString(contentResolver, "enabled_notification_listeners") ?: return false
+        val me = ComponentName(this, Slid3NotificationListenerService::class.java).flattenToString()
+        return flat.contains(me) || flat.contains(packageName)
+    }
+
+    private fun openNotifAccessSettings() {
+        runCatching { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
+    }
+
+    @SuppressLint("WrongConstant", "PrivateApi")
+    private fun expandSystemStatusBar() {
+        runCatching {
+            val service = getSystemService("statusbar") ?: return
+            val clazz = Class.forName("android.app.StatusBarManager")
+            val method = clazz.getMethod("expandNotificationsPanel")
+            method.invoke(service)
+        }
+    }
+
+    @Composable
+    private fun Widget4x1PickerDialog(
+        providers: List<AppWidgetProviderInfo>,
+        onSelect: (AppWidgetProviderInfo) -> Unit,
+        onDismiss: () -> Unit
+    ) {
+        val pal = LocalSlid3Palette.current
+        Dialog(onDismissRequest = onDismiss) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 460.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(pal.navyDeep)
+                    .border(2.dp, pal.accent2, RoundedCornerShape(10.dp))
+                    .padding(14.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = "PILIH WIDGET 4x1 (${providers.size})",
+                        color = pal.accent2,
+                        fontFamily = pal.displayFont,
+                        fontWeight = FontWeight.Bold,
+                        fontStyle = FontStyle.Italic,
+                        fontSize = 14.sp
+                    )
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = "Tutup",
+                        tint = Color.White,
+                        modifier = Modifier.size(20.dp).clickable(onClick = onDismiss)
+                    )
+                }
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = "Hanya menampilkan widget 1 baris (4x1) agar pas dengan Hero Stage SLID3.",
+                    color = Color.White.copy(alpha = 0.70f),
+                    fontSize = 10.5.sp
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+
+                if (providers.isEmpty()) {
+                    Text(
+                        text = "Tidak ada widget 4x1 yang ditemukan di perangkat ini.",
+                        color = Color.White,
+                        fontSize = 12.sp,
+                        modifier = Modifier.padding(vertical = 18.dp)
+                    )
+                } else {
+                    LazyColumn(
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.weight(1f, fill = false)
+                    ) {
+                        items(providers, key = { it.provider.flattenToShortString() }) { info ->
+                            val label = remember(info) { info.loadLabel(packageManager) ?: info.provider.shortClassName }
+                            val appName = remember(info) {
+                                runCatching {
+                                    val ai = packageManager.getApplicationInfo(info.provider.packageName, 0)
+                                    packageManager.getApplicationLabel(ai).toString()
+                                }.getOrDefault(info.provider.packageName)
+                            }
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(pal.cobalt.copy(alpha = 0.65f))
+                                    .border(1.dp, Color.White.copy(alpha = 0.30f), RoundedCornerShape(6.dp))
+                                    .clickable { onSelect(info) }
+                                    .padding(horizontal = 10.dp, vertical = 9.dp)
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = label,
+                                        color = Color.White,
+                                        fontFamily = pal.displayFont,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 12.5.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = appName,
+                                        color = Color.White.copy(alpha = 0.72f),
+                                        fontSize = 10.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                Text(
+                                    text = "4x1",
+                                    color = pal.navyDeep,
+                                    fontFamily = pal.displayFont,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 10.sp,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(4.dp))
+                                        .background(pal.accent2)
+                                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    @Composable
+    private fun AppContextDialog(
+        app: AppEntry,
+        isFavorite: Boolean,
+        categories: List<String>,
+        onLaunch: () -> Unit,
+        onToggleFav: () -> Unit,
+        onAssignCategory: (String) -> Unit,
+        onHide: () -> Unit,
+        onAppInfo: () -> Unit,
+        onDismiss: () -> Unit
+    ) {
+        val pal = LocalSlid3Palette.current
+        Dialog(onDismissRequest = onDismiss) {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(pal.navyDeep)
+                    .border(2.dp, pal.accent2, RoundedCornerShape(10.dp))
+                    .padding(16.dp)
+            ) {
+                Text(
+                    text = app.label.uppercase(),
+                    color = pal.accent2,
+                    fontFamily = pal.displayFont,
+                    fontWeight = FontWeight.Bold,
+                    fontStyle = FontStyle.Italic,
+                    fontSize = 15.sp
+                )
+                ContextActionItem(Icons.Rounded.OpenInNew, "BUKA APLIKASI", onLaunch)
+                ContextActionItem(
+                    if (isFavorite) Icons.Rounded.StarBorder else Icons.Rounded.Star,
+                    if (isFavorite) "HAPUS DARI FAVORIT HOME" else "SEMATKAN KE FAVORIT HOME",
+                    onToggleFav
+                )
+                ContextActionItem(Icons.Rounded.Info, "INFO APLIKASI ANDROID", onAppInfo)
+                ContextActionItem(Icons.Rounded.VisibilityOff, "SEMBUNYIKAN APLIKASI", onHide)
+
+                Text(
+                    text = "PINDAH KATEGORI FOLDER:",
+                    color = Color.White.copy(alpha = 0.72f),
+                    fontFamily = pal.displayFont,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 10.sp
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                    categories.take(3).forEach { cat ->
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(5.dp))
+                                .background(pal.cobalt)
+                                .clickable { onAssignCategory(cat) }
+                                .padding(vertical = 6.dp)
+                        ) {
+                            Text(cat.take(8), color = Color.White, fontFamily = pal.displayFont, fontWeight = FontWeight.Bold, fontSize = 9.sp)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    @Composable
+    private fun ContextActionItem(
+        icon: androidx.compose.ui.graphics.vector.ImageVector,
+        label: String,
+        onClick: () -> Unit
+    ) {
+        val pal = LocalSlid3Palette.current
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(6.dp))
+                .background(pal.navyBg)
+                .border(1.dp, Color.White.copy(alpha = 0.25f), RoundedCornerShape(6.dp))
+                .clickable(onClick = onClick)
+                .padding(horizontal = 10.dp, vertical = 9.dp)
+        ) {
+            Icon(icon, contentDescription = null, tint = pal.accent2, modifier = Modifier.size(16.dp))
+            Text(label, color = Color.White, fontFamily = pal.displayFont, fontWeight = FontWeight.Bold, fontSize = 11.sp)
+        }
     }
 }

@@ -31,6 +31,7 @@ class LauncherPreferences(private val context: Context) {
         val FONT_MODE = stringPreferencesKey("font_mode")
         val ICON_PACK = stringPreferencesKey("icon_pack")
         val WALL_URI = stringPreferencesKey("wall_uri")
+        val VECTOR_WALL = stringPreferencesKey("vector_wall")
         val WALL_MODE = stringPreferencesKey("wall_mode")
         val WALL_DIM = floatPreferencesKey("wall_dim")
         val FAVORITES = stringPreferencesKey("favorites_csv")
@@ -66,12 +67,13 @@ class LauncherPreferences(private val context: Context) {
             navyHex = p[Keys.NAVY] ?: 0xFF090E2B,
             scanlineAlpha = p[Keys.SCANLINE] ?: 0.14f,
             hardShadowDp = p[Keys.SHADOW] ?: 4f,
-            cornerRadiusDp = p[Keys.RADIUS] ?: 12f,
+            cornerRadiusDp = p[Keys.RADIUS] ?: 10f,
             bgMode = runCatching { BgStyleMode.valueOf(p[Keys.BG_MODE] ?: "GRID") }.getOrDefault(BgStyleMode.GRID),
             iconStyle = runCatching { IconStyleMode.valueOf(p[Keys.ICON_STYLE] ?: "ORIGINAL") }.getOrDefault(IconStyleMode.ORIGINAL),
             fontMode = runCatching { FontStyleMode.valueOf(p[Keys.FONT_MODE] ?: "Y2K") }.getOrDefault(FontStyleMode.Y2K),
             iconPackPackage = p[Keys.ICON_PACK] ?: "",
             wallpaperUri = p[Keys.WALL_URI] ?: "",
+            vectorWallpaper = p[Keys.VECTOR_WALL] ?: "",
             wallpaperMode = runCatching { WallpaperMode.valueOf(p[Keys.WALL_MODE] ?: "DUOTONE") }.getOrDefault(WallpaperMode.DUOTONE),
             wallpaperDim = p[Keys.WALL_DIM] ?: 0.45f,
             favorites = csvToList(p[Keys.FAVORITES]),
@@ -91,7 +93,7 @@ class LauncherPreferences(private val context: Context) {
             timerDefaultSec = (p[Keys.TIMER_DEFAULT_SEC] ?: 300).coerceIn(10, 10800),
             customWidgetId = p[Keys.CUSTOM_WIDGET_ID] ?: -1,
             weatherCity = p[Keys.WEATHER_CITY]?.takeIf { it.isNotBlank() } ?: "Padang",
-            quickNote = p[Keys.QUICK_NOTE] ?: "SLID3 · Kinetic Android Launcher"
+            quickNote = p[Keys.QUICK_NOTE] ?: "SLID3 / Kinetic Android Launcher"
         )
     }
 
@@ -110,6 +112,7 @@ class LauncherPreferences(private val context: Context) {
             p[Keys.FONT_MODE] = data.fontMode.name
             p[Keys.ICON_PACK] = data.iconPackPackage
             p[Keys.WALL_URI] = data.wallpaperUri
+            p[Keys.VECTOR_WALL] = data.vectorWallpaper
             p[Keys.WALL_MODE] = data.wallpaperMode.name
             p[Keys.WALL_DIM] = data.wallpaperDim
             p[Keys.FAVORITES] = data.favorites.joinToString(",")
@@ -146,6 +149,8 @@ class LauncherPreferences(private val context: Context) {
         put("iconStyle", data.iconStyle.name)
         put("fontMode", data.fontMode.name)
         put("iconPackPackage", data.iconPackPackage)
+        put("vectorWallpaper", data.vectorWallpaper)
+        put("wallpaperMode", data.wallpaperMode.name)
         put("gridCols", data.gridCols)
         put("leftHanded", data.leftHanded)
         put("timerDefaultSec", data.timerDefaultSec)
@@ -167,6 +172,7 @@ class LauncherPreferences(private val context: Context) {
             scanlineAlpha = o.optDouble("scanlineAlpha", current.scanlineAlpha.toDouble()).toFloat(),
             hardShadowDp = o.optDouble("hardShadowDp", current.hardShadowDp.toDouble()).toFloat(),
             cornerRadiusDp = o.optDouble("cornerRadiusDp", current.cornerRadiusDp.toDouble()).toFloat(),
+            vectorWallpaper = o.optString("vectorWallpaper", current.vectorWallpaper),
             gridCols = o.optInt("gridCols", current.gridCols).coerceIn(3, 5),
             leftHanded = o.optBoolean("leftHanded", current.leftHanded),
             timerDefaultSec = o.optInt("timerDefaultSec", current.timerDefaultSec).coerceIn(10, 10800),

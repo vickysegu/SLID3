@@ -10,8 +10,8 @@ import java.net.URLEncoder
 import kotlin.math.roundToInt
 
 /**
- * Lightweight zero-dependency live weather fetcher using Open-Meteo Geocoding + Forecast API.
- * Supports any city name typed by the user and gracefully falls back on offline.
+ * Zero-dependency live weather fetcher using Open-Meteo Geocoding + Forecast API.
+ * Uses pure numeric WMO codes (rendered via Compose vector icon, zero emojis).
  */
 object WeatherRepository {
     suspend fun fetchWeatherForCity(cityQuery: String): WeatherInfo = withContext(Dispatchers.IO) {
@@ -20,7 +20,6 @@ object WeatherRepository {
         var lat = -0.9471
         var lon = 100.4172
 
-        // 1) Resolve city coordinates via Open-Meteo Geocoding API (no API key needed)
         runCatching {
             val encoded = URLEncoder.encode(cleanCity, "UTF-8")
             val geoUrl = "https://geocoding-api.open-meteo.com/v1/search?name=$encoded&count=1&language=id&format=json"
@@ -36,7 +35,6 @@ object WeatherRepository {
             }
         }
 
-        // 2) Fetch live weather for resolved coordinates
         runCatching {
             val endpoint =
                 "https://api.open-meteo.com/v1/forecast?latitude=$lat&longitude=$lon&current=temperature_2m,relative_humidity_2m,weather_code&timezone=auto"
@@ -45,13 +43,12 @@ object WeatherRepository {
             val temp = current.optDouble("temperature_2m", 29.0).roundToInt()
             val humidity = current.optInt("relative_humidity_2m", 75)
             val code = current.optInt("weather_code", 1)
-            val (icon, label) = decodeWmo(code)
             WeatherInfo(
                 cityName = resolvedName,
                 tempC = temp,
                 humidity = humidity,
-                icon = icon,
-                condition = label,
+                weatherCode = code,
+                condition = decodeWmoLabel(code),
                 isLive = true
             )
         }.getOrElse {
@@ -75,16 +72,16 @@ object WeatherRepository {
         }
     }
 
-    private fun decodeWmo(code: Int): Pair<String, String> = when (code) {
-        0 -> "☀" to "Cerah"
-        1, 2 -> "⛅" to "Cerah Berawan"
-        3 -> "☁" to "Berawan"
-        45, 48 -> "🌫" to "Berkabut"
-        51, 53, 55, 56, 57 -> "🌦" to "Gerimis"
-        61, 63, 65, 66, 67 -> "🌧" to "Hujan"
-        71, 73, 75, 77 -> "❄" to "Salju"
-        80, 81, 82 -> "🌧" to "Hujan Deras"
-        95, 96, 99 -> "⛈" to "Badai Petir"
-        else -> "⛅" to "Berawan"
+    private fun decodeWmoLabel(code: Int): String = when (code) {
+        0 -> "Cerah"
+        1, 2 -> "Cerah Berawan"
+        3 -> "Berawan"
+        45, 48 -> "Berkabut"
+        51, 53, 55, 56, 57 -> "Gerimis"
+        61, 63, 65, 66, 67 -> "Hujan"
+        71, 73, 75, 77 -> "Salju"
+        80, 81, 82 -> "Hujan Deras"
+        95, 96, 99 -> "Badai Petir"
+        else -> "Berawan"
     }
 }

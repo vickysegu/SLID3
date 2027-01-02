@@ -1,27 +1,29 @@
 package com.vickysegu.slid3.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.GridView
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.ViewList
+import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -30,10 +32,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -43,357 +48,709 @@ import androidx.compose.ui.unit.sp
 import com.vickysegu.slid3.model.AllAppsMode
 import com.vickysegu.slid3.model.AppEntry
 import com.vickysegu.slid3.model.LauncherStateData
-import com.vickysegu.slid3.model.NotifItem
-import com.vickysegu.slid3.ui.components.Slid3AppIcon
-import com.vickysegu.slid3.ui.components.Slid3FlatDeck
-import com.vickysegu.slid3.ui.components.Slid3SubHeader
-import com.vickysegu.slid3.ui.components.slid3ChamferShape
+import com.vickysegu.slid3.ui.components.*
 import com.vickysegu.slid3.ui.theme.LocalSlid3Palette
 import kotlinx.coroutines.launch
-import java.util.Locale
+
+private sealed interface AlphaRowItem {
+    data class Header(val letter: String, val count: Int) : AlphaRowItem
+    data class App(val entry: AppEntry) : AlphaRowItem
+}
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun AllAppsScreen(
     state: LauncherStateData,
     allApps: List<AppEntry>,
-    notifs: List<NotifItem>,
-    searchOpen: Boolean,
-    onSearchOpenChange: (Boolean) -> Unit,
-    iconLoader: suspend (AppEntry) -> ImageBitmap?,
-    onToggleMode: () -> Unit,
-    onToggleRecentCollapsed: () -> Unit,
-    onCycleGridCols: () -> Unit,
+    iconCache: Map<String, ImageBitmap>,
+    notifCounts: Map<String, Int>,
+    initialFocusSearch: Boolean,
+    onSearchFocusConsumed: () -> Unit,
     onLaunchApp: (AppEntry) -> Unit,
-    onLongPressApp: (AppEntry) -> Unit
+    onAppLongPress: (AppEntry) -> Unit,
+    onToggleFavorite: (String) -> Unit,
+    onModeChange: (AllAppsMode) -> Unit,
+    onToggleRecentCollapsed: () -> Unit,
+    onBackHome: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val pal = LocalSlid3Palette.current
-    var query by remember { mutableStateOf("") }
-    var activeCat by remember { mutableStateOf("SEMUA") }
-    var activeAlphaBubble by remember { mutableStateOf<Char?>(null) }
-    val listState = rememberLazyListState()
+    val haptic = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
+    val listState = rememberLazyListState()
 
-    val q = query.trim().lowercase()
-    val calcResult = remember(q) { evalSimpleCalc(q) }
+    var searchQuery by remember { mutableStateOf("") }
+    var openedFolder by remember { mutableStateOf<String?>(null) }
 
-    // Hidden apps stay hidden EXCEPT when actively searched in [🔍]
-    val visibleApps = remember(allApps, state.hiddenApps, q, activeCat) {
-        allApps.filter { app ->
-            val hidden = app.packageName in state.hiddenApps
-            val passesHidden = !hidden || q.isNotEmpty()
-            val passesQuery = q.isEmpty() || app.label.lowercase().contains(q) || app.category.lowercase().contains(q)
-            val passesCategory = activeCat == "SEMUA" || q.isNotEmpty() || app.category == activeCat
-            passesHidden && passesQuery && passesCategory
+    LaunchedEffect(initialFocusSearch) {
+        if (initialFocusSearch) {
+            onSearchFocusConsumed()
         }
     }
 
-    val recentList = remember(allApps, state.recentApps, state.hiddenApps) {
-        state.recentApps.mapNotNull { pkg -> allApps.firstOrNull { it.packageName == pkg && pkg !in state.hiddenApps } }
+    // Visible apps (exclude hidden) with effective category override applied
+    val visibleApps = remember(allApps, state.hiddenApps, state.categoryOverrides) {
+        allApps
+            .filter { it.packageName !in state.hiddenApps }
+            .map { app ->
+                val overridden = state.categoryOverrides[app.packageName]
+                if (!overridden.isNullOrBlank()) app.copy(category = overridden) else app
+            }
+            .sortedBy { it.label.lowercase() }
     }
 
-    Column(modifier = Modifier.fillMaxSize()) {
+    val filteredApps = remember(visibleApps, searchQuery) {
+        val q = searchQuery.trim().lowercase()
+        if (q.isEmpty()) visibleApps
+        else visibleApps.filter {
+            it.label.lowercase().contains(q) || it.category.lowercase().contains(q)
+        }
+    }
+
+    // Recent apps list
+    val recentEntries = remember(visibleApps, state.recentApps) {
+        val byPkg = visibleApps.associateBy { it.packageName }
+        state.recentApps.mapNotNull { byPkg[it] }.take(6)
+    }
+
+    // Build Alphabet-grouped list + letter-to-index lookup for Niagara A-Z Rail
+    val (alphaItems, letterToIndex, availableLetters) = remember(filteredApps) {
+        val grouped = filteredApps.groupBy { app ->
+            val ch = app.label.firstOrNull()?.uppercaseChar() ?: '#'
+            if (ch in 'A'..'Z') ch.toString() else "#"
+        }.toSortedMap(compareBy<String> { if (it == "#") "ZZ" else it })
+
+        val rows = ArrayList<AlphaRowItem>(filteredApps.size + grouped.size)
+        val idxMap = LinkedHashMap<String, Int>()
+        grouped.forEach { (letter, appsInGroup) ->
+            idxMap[letter] = rows.size
+            rows.add(AlphaRowItem.Header(letter, appsInGroup.size))
+            appsInGroup.forEach { rows.add(AlphaRowItem.App(it)) }
+        }
+        Triple(rows, idxMap, idxMap.keys.toList())
+    }
+
+    // Niagara A-Z Rail interaction state
+    var railActive by remember { mutableStateOf(false) }
+    var activeLetter by remember { mutableStateOf<String?>(null) }
+    var railHeightPx by remember { mutableIntStateOf(1) }
+
+    fun jumpToLetterAtY(y: Float) {
+        if (availableLetters.isEmpty()) return
+        val idx = ((y / railHeightPx.toFloat()) * availableLetters.size)
+            .toInt()
+            .coerceIn(0, availableLetters.lastIndex)
+        val letter = availableLetters[idx]
+        if (letter != activeLetter) {
+            activeLetter = letter
+            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            val targetIdx = letterToIndex[letter]
+            if (targetIdx != null) {
+                scope.launch { listState.scrollToItem(targetIdx) }
+            }
+        }
+    }
+
+    Column(modifier = modifier.fillMaxSize()) {
+        // 1. Sub-Header with Preset Title Ornament
         Slid3SubHeader(
-            title = "All Apps",
-            bracketStatus = if (state.allAppsMode == AllAppsMode.LIST) "LIST A-Z" else "FILE GRID"
+            title = "ALL APPS",
+            bracketStatus = "${filteredApps.size} APP",
+            presetId = state.presetId,
+            onTitleClick = onBackHome
         )
 
-        // FLUSH COLLAPSIBLE TERAKHIR DIBUKA STRIP
-        if (recentList.isNotEmpty() && q.isEmpty()) {
-            Column(
+        // 2. Search Bar + Mode Toggle (LIST A-Z vs FILE GRID)
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 8.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .background(pal.navyDeep.copy(alpha = 0.94f))
-                    .padding(horizontal = 12.dp, vertical = 6.dp)
+                    .weight(1f)
+                    .height(38.dp)
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(pal.navyDeep.copy(alpha = 0.90f))
+                    .border(1.5.dp, Color.White.copy(alpha = 0.45f), RoundedCornerShape(6.dp))
+                    .padding(horizontal = 10.dp)
             ) {
+                Icon(Icons.Rounded.Search, contentDescription = null, tint = pal.accent2, modifier = Modifier.size(16.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                Box(modifier = Modifier.weight(1f)) {
+                    if (searchQuery.isEmpty()) {
+                        Text(
+                            text = "Cari aplikasi...",
+                            color = Color.White.copy(alpha = 0.50f),
+                            fontSize = 12.5.sp
+                        )
+                    }
+                    BasicTextField(
+                        value = searchQuery,
+                        onValueChange = { searchQuery = it },
+                        singleLine = true,
+                        cursorBrush = SolidColor(pal.accent2),
+                        textStyle = TextStyle(color = Color.White, fontSize = 13.sp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+                if (searchQuery.isNotEmpty()) {
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = "Hapus",
+                        tint = Color.White.copy(alpha = 0.75f),
+                        modifier = Modifier
+                            .size(16.dp)
+                            .clickable { searchQuery = "" }
+                    )
+                }
+            }
+
+            // Mode switcher buttons
+            Row(
+                modifier = Modifier
+                    .height(38.dp)
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(pal.navyDeep)
+                    .border(1.5.dp, Color.White.copy(alpha = 0.45f), RoundedCornerShape(6.dp))
+            ) {
+                ModePillBtn(
+                    icon = Icons.Rounded.FormatListBulleted,
+                    selected = state.allAppsMode == AllAppsMode.LIST,
+                    onClick = {
+                        openedFolder = null
+                        onModeChange(AllAppsMode.LIST)
+                    }
+                )
+                ModePillBtn(
+                    icon = Icons.Rounded.GridView,
+                    selected = state.allAppsMode == AllAppsMode.GRID,
+                    onClick = { onModeChange(AllAppsMode.GRID) }
+                )
+            }
+        }
+
+        // 3. Collapsible Recent Apps Strip (when not searching)
+        if (searchQuery.isEmpty() && recentEntries.isNotEmpty()) {
+            Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
                 Row(
-                    horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.fillMaxWidth().clickable(onClick = onToggleRecentCollapsed)
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(onClick = onToggleRecentCollapsed)
+                        .padding(vertical = 3.dp)
                 ) {
                     Text(
-                        text = "TERAKHIR DIBUKA (${recentList.size})",
-                        color = pal.cyan,
-                        fontFamily = FontFamily.Monospace,
+                        text = "TERAKHIR DIBUKA",
+                        color = pal.accent2,
+                        fontFamily = pal.displayFont,
                         fontWeight = FontWeight.Bold,
-                        fontSize = 9.5.sp
+                        fontSize = 10.sp,
+                        letterSpacing = 1.sp
                     )
-                    Text(
-                        text = if (state.recentCollapsed) "[+]" else "[−]",
-                        color = Color.White,
-                        fontFamily = FontFamily.Monospace,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 10.sp
+                    Icon(
+                        imageVector = if (state.recentCollapsed) Icons.Rounded.ExpandMore else Icons.Rounded.ExpandLess,
+                        contentDescription = null,
+                        tint = Color.White.copy(alpha = 0.72f),
+                        modifier = Modifier.size(16.dp)
                     )
                 }
                 if (!state.recentCollapsed) {
-                    Row(
+                    LazyRow(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(top = 6.dp)
+                        contentPadding = PaddingValues(bottom = 8.dp)
                     ) {
-                        recentList.take(6).forEach { app ->
-                            var bmp by remember(app.packageName, state.iconPackPackage) { mutableStateOf<ImageBitmap?>(null) }
-                            LaunchedEffect(app.packageName, state.iconPackPackage) { bmp = iconLoader(app) }
+                        items(recentEntries, key = { "rec_${it.packageName}" }) { app ->
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 modifier = Modifier
-                                    .background(pal.surfaceCard, RoundedCornerShape(4.dp))
-                                    .border(1.dp, Color.White.copy(alpha = 0.25f), RoundedCornerShape(4.dp))
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(pal.cobalt.copy(alpha = 0.75f))
+                                    .border(1.dp, Color.White.copy(alpha = 0.35f), RoundedCornerShape(6.dp))
                                     .clickable { onLaunchApp(app) }
                                     .padding(horizontal = 8.dp, vertical = 5.dp)
                             ) {
-                                Slid3AppIcon(bmp, app.label, state.iconStyle, 20.dp)
-                                Text(app.label, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1)
-                            }
-                        }
-                    }
-                }
-            }
-            Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.2f)))
-        }
-
-        // Instant Calculator banner when typing math in [🔍]
-        if (calcResult != null) {
-            Row(
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(pal.orange)
-                    .padding(horizontal = 14.dp, vertical = 8.dp)
-            ) {
-                Text("KALKULATOR INSTAN", color = Color.White, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, fontSize = 10.sp)
-                Text("= $calcResult", color = Color.White, fontWeight = FontWeight.Black, fontSize = 16.sp)
-            }
-        }
-
-        // MAIN BODY: LIST A-Z or FILE MANAGER GRID
-        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-            if (state.allAppsMode == AllAppsMode.LIST) {
-                val listApps = remember(visibleApps, activeCat, q) {
-                    if (activeCat == "SEMUA" || q.isNotEmpty()) visibleApps
-                    else visibleApps.filter { it.category == activeCat }
-                }
-                val letters = remember(listApps) {
-                    listApps.map { it.label.firstOrNull()?.uppercaseChar() ?: '#' }.distinct().sorted()
-                }
-                LazyColumn(
-                    state = listState,
-                    contentPadding = PaddingValues(vertical = 8.dp, horizontal = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                    modifier = Modifier.fillMaxSize()
-                ) {
-                    items(listApps, key = { it.packageName }) { app ->
-                        val isHidden = app.packageName in state.hiddenApps
-                        var bmp by remember(app.packageName, state.iconPackPackage) { mutableStateOf<ImageBitmap?>(null) }
-                        LaunchedEffect(app.packageName, state.iconPackPackage) { bmp = iconLoader(app) }
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .background(pal.surfaceCard.copy(alpha = 0.9f), RoundedCornerShape(pal.cornerRadiusDp.dp))
-                                .border(1.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(pal.cornerRadiusDp.dp))
-                                .combinedClickable(
-                                    onClick = { onLaunchApp(app) },
-                                    onLongClick = { onLongPressApp(app) }
+                                Slid3AppIcon(
+                                    bitmap = iconCache[app.packageName],
+                                    fallbackLetter = app.label,
+                                    iconStyle = state.iconStyle,
+                                    size = 20.dp
                                 )
-                                .padding(horizontal = 10.dp, vertical = 8.dp)
-                        ) {
-                            Slid3AppIcon(bmp, app.label, state.iconStyle, 32.dp)
-                            Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = app.label,
                                     color = Color.White,
+                                    fontFamily = pal.displayFont,
                                     fontWeight = FontWeight.Bold,
-                                    fontSize = 13.sp,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    text = if (isHidden) "${app.category} · [TERSEMBUNYI]" else app.category,
-                                    color = if (isHidden) pal.orange else pal.cyan.copy(alpha = 0.8f),
-                                    fontFamily = FontFamily.Monospace,
-                                    fontSize = 9.sp
+                                    fontSize = 10.5.sp,
+                                    maxLines = 1
                                 )
                             }
                         }
                     }
                 }
+            }
+        }
 
-                // Hidden Niagara A-Z Thumb Rail in lower 60% with 3dp micro-affordance handle
-                if (letters.size > 1) {
-                    Box(
-                        modifier = Modifier
-                            .align(if (state.leftHanded) Alignment.BottomStart else Alignment.BottomEnd)
-                            .fillMaxHeight(0.6f)
-                            .width(26.dp)
-                            .pointerInput(letters, listApps) {
-                                detectVerticalDragGestures(
-                                    onDragEnd = { activeAlphaBubble = null },
-                                    onDragCancel = { activeAlphaBubble = null }
-                                ) { change, _ ->
-                                    change.consume()
-                                    val ratio = (change.position.y / size.height).coerceIn(0f, 0.999f)
-                                    val idx = (ratio * letters.size).toInt().coerceIn(0, letters.lastIndex)
-                                    val targetChar = letters[idx]
-                                    activeAlphaBubble = targetChar
-                                    val appIdx = listApps.indexOfFirst { (it.label.firstOrNull()?.uppercaseChar() ?: '#') == targetChar }
-                                    if (appIdx >= 0) {
-                                        scope.launch { listState.scrollToItem(appIdx) }
+        // 4. Main Content Area: LIST A-Z (with Alphabet Headers + Niagara Rail) OR FILE GRID (with Folder Vector Icons)
+        Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
+            if (state.allAppsMode == AllAppsMode.LIST || searchQuery.isNotEmpty()) {
+                // LIST A-Z MODE
+                LazyColumn(
+                    state = listState,
+                    verticalArrangement = Arrangement.spacedBy(5.dp),
+                    contentPadding = PaddingValues(
+                        start = if (state.leftHanded) 28.dp else 12.dp,
+                        end = if (state.leftHanded) 12.dp else 28.dp,
+                        top = 4.dp,
+                        bottom = 16.dp
+                    ),
+                    modifier = Modifier.fillMaxSize()
+                ) {
+                    items(
+                        items = alphaItems,
+                        key = { item ->
+                            when (item) {
+                                is AlphaRowItem.Header -> "hdr_${item.letter}"
+                                is AlphaRowItem.App -> "app_${item.entry.packageName}"
+                            }
+                        }
+                    ) { item ->
+                        when (item) {
+                            is AlphaRowItem.Header -> {
+                                // Alphabet Section Header (Cyber Orange bar + Letter + Count)
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(top = 8.dp, bottom = 2.dp)
+                                ) {
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Box(
+                                            modifier = Modifier
+                                                .width(4.dp)
+                                                .height(16.dp)
+                                                .background(pal.orange)
+                                        )
+                                        Text(
+                                            text = item.letter,
+                                            color = pal.accent2,
+                                            fontFamily = pal.displayFont,
+                                            fontWeight = FontWeight.Bold,
+                                            fontStyle = FontStyle.Italic,
+                                            fontSize = 15.sp,
+                                            letterSpacing = 1.2.sp
+                                        )
+                                    }
+                                    Text(
+                                        text = "${item.count}",
+                                        color = Color.White.copy(alpha = 0.60f),
+                                        fontFamily = pal.displayFont,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 10.sp
+                                    )
+                                }
+                            }
+                            is AlphaRowItem.App -> {
+                                val app = item.entry
+                                val isFav = app.packageName in state.favorites
+                                val unread = notifCounts[app.packageName] ?: 0
+                                val shape = slid3SlantedShape(skewPx = 10f, flushLeft = false)
+
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(46.dp)
+                                        .clip(shape)
+                                        .background(pal.navyDeep.copy(alpha = 0.86f))
+                                        .border(1.dp, Color.White.copy(alpha = 0.24f), shape)
+                                        .combinedClickable(
+                                            onClick = { onLaunchApp(app) },
+                                            onLongClick = {
+                                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                onAppLongPress(app)
+                                            }
+                                        )
+                                        .padding(start = 12.dp, end = 12.dp)
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .width(3.dp)
+                                                .height(22.dp)
+                                                .background(if (isFav) pal.orange else pal.cobalt)
+                                        )
+                                        Slid3AppIcon(
+                                            bitmap = iconCache[app.packageName],
+                                            fallbackLetter = app.label,
+                                            iconStyle = state.iconStyle,
+                                            size = 30.dp
+                                        )
+                                        Column {
+                                            Text(
+                                                text = app.label,
+                                                color = Color.White,
+                                                fontFamily = pal.displayFont,
+                                                fontWeight = FontWeight.Bold,
+                                                fontSize = 13.sp,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            Text(
+                                                text = app.category,
+                                                color = Color.White.copy(alpha = 0.56f),
+                                                fontSize = 9.sp,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                        }
+                                    }
+
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        if (unread > 0) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .clip(RoundedCornerShape(3.dp))
+                                                    .background(pal.accent2)
+                                                    .padding(horizontal = 5.dp, vertical = 1.dp)
+                                            ) {
+                                                Text(
+                                                    text = unread.toString(),
+                                                    color = pal.navyDeep,
+                                                    fontFamily = pal.displayFont,
+                                                    fontWeight = FontWeight.Bold,
+                                                    fontSize = 9.5.sp
+                                                )
+                                            }
+                                        }
+                                        Icon(
+                                            imageVector = if (isFav) Icons.Rounded.Star else Icons.Rounded.StarBorder,
+                                            contentDescription = "Favorit",
+                                            tint = if (isFav) pal.orange else Color.White.copy(alpha = 0.45f),
+                                            modifier = Modifier
+                                                .size(20.dp)
+                                                .clickable { onToggleFavorite(app.packageName) }
+                                        )
                                     }
                                 }
                             }
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .align(if (state.leftHanded) Alignment.CenterStart else Alignment.CenterEnd)
-                                .width(3.dp)
-                                .height(64.dp)
-                                .background(pal.orange.copy(alpha = 0.78f))
-                        )
+                        }
                     }
                 }
 
-                // Floating A-Z Bubble Indicator (matching #alpha-bubble in prototype)
-                activeAlphaBubble?.let { ch ->
+                // REAL NIAGARA A-Z LETTER RAIL (Subtle idle edge -> expands on touch/drag + floating #alpha-bubble)
+                if (availableLetters.isNotEmpty()) {
+                    val railAlign = if (state.leftHanded) Alignment.CenterStart else Alignment.CenterEnd
                     Box(
-                        contentAlignment = Alignment.Center,
+                        contentAlignment = railAlign,
                         modifier = Modifier
-                            .align(Alignment.Center)
-                            .size(72.dp)
-                            .background(pal.navyDeep.copy(alpha = 0.94f), RoundedCornerShape(14.dp))
-                            .border(2.5.dp, pal.accent2, RoundedCornerShape(14.dp))
+                            .align(railAlign)
+                            .fillMaxHeight()
+                            .width(34.dp)
+                            .padding(vertical = 8.dp)
+                            .onSizeChanged { railHeightPx = it.height.coerceAtLeast(1) }
+                            .pointerInput(availableLetters) {
+                                detectTapGestures(
+                                    onPress = { offset ->
+                                        railActive = true
+                                        jumpToLetterAtY(offset.y)
+                                        tryAwaitRelease()
+                                        railActive = false
+                                        activeLetter = null
+                                    }
+                                )
+                            }
+                            .pointerInput(availableLetters) {
+                                detectVerticalDragGestures(
+                                    onDragStart = { offset ->
+                                        railActive = true
+                                        jumpToLetterAtY(offset.y)
+                                    },
+                                    onVerticalDrag = { change, _ ->
+                                        change.consume()
+                                        jumpToLetterAtY(change.position.y)
+                                    },
+                                    onDragEnd = {
+                                        railActive = false
+                                        activeLetter = null
+                                    },
+                                    onDragCancel = {
+                                        railActive = false
+                                        activeLetter = null
+                                    }
+                                )
+                            }
                     ) {
-                        Text(
-                            text = ch.toString(),
-                            color = pal.accent2,
-                            fontFamily = pal.displayFont,
-                            fontWeight = FontWeight.Black,
-                            fontStyle = FontStyle.Italic,
-                            fontSize = 36.sp
-                        )
+                        if (!railActive) {
+                            // Subtle Niagara edge handle when idle
+                            Box(
+                                modifier = Modifier
+                                    .padding(horizontal = 6.dp)
+                                    .width(4.dp)
+                                    .fillMaxHeight(0.55f)
+                                    .clip(RoundedCornerShape(2.dp))
+                                    .background(Color.White.copy(alpha = 0.34f))
+                            )
+                        } else {
+                            // Full vertical A-Z Letter Rail on touch/drag
+                            Column(
+                                verticalArrangement = Arrangement.SpaceEvenly,
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                modifier = Modifier
+                                    .fillMaxHeight()
+                                    .width(24.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(pal.navyDeep.copy(alpha = 0.92f))
+                                    .border(1.dp, pal.accent2.copy(alpha = 0.55f), RoundedCornerShape(12.dp))
+                                    .padding(vertical = 4.dp)
+                            ) {
+                                availableLetters.forEach { letter ->
+                                    val isCur = letter == activeLetter
+                                    Text(
+                                        text = letter,
+                                        color = if (isCur) pal.orange else Color.White.copy(alpha = 0.78f),
+                                        fontFamily = pal.displayFont,
+                                        fontWeight = if (isCur) FontWeight.Bold else FontWeight.Medium,
+                                        fontSize = if (isCur) 12.sp else 9.sp
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    // Floating #alpha-bubble beside the Niagara rail
+                    AnimatedVisibility(
+                        visible = railActive && activeLetter != null,
+                        enter = fadeIn(),
+                        exit = fadeOut(),
+                        modifier = Modifier
+                            .align(if (state.leftHanded) Alignment.CenterStart else Alignment.CenterEnd)
+                            .padding(
+                                start = if (state.leftHanded) 48.dp else 0.dp,
+                                end = if (state.leftHanded) 0.dp else 48.dp
+                            )
+                    ) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .size(62.dp)
+                                .clip(CircleShape)
+                                .background(pal.orange)
+                                .border(2.5.dp, Color.White, CircleShape)
+                        ) {
+                            Text(
+                                text = activeLetter.orEmpty(),
+                                color = Color.White,
+                                fontFamily = pal.displayFont,
+                                fontWeight = FontWeight.Bold,
+                                fontStyle = FontStyle.Italic,
+                                fontSize = 28.sp
+                            )
+                        }
                     }
                 }
             } else {
-                // FILE MANAGER GRID (Breadcrumb + 12dp Chamfered Folders + Top-Left Unread Badge)
-                Column(modifier = Modifier.fillMaxSize()) {
-                    Row(
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)
-                    ) {
-                        Text(
-                            text = if (activeCat == "SEMUA") "ALL APPS ↘ ROOT" else "ALL APPS ↘ $activeCat",
-                            color = pal.cyan,
-                            fontFamily = FontFamily.Monospace,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 10.sp,
-                            modifier = Modifier.clickable { activeCat = "SEMUA" }
-                        )
-                        Text(
-                            text = "${state.gridCols}× GRID",
-                            color = Color.White,
-                            fontFamily = FontFamily.Monospace,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 10.sp,
-                            modifier = Modifier
-                                .background(pal.cobalt, RoundedCornerShape(3.dp))
-                                .border(1.dp, Color.White.copy(alpha = 0.5f), RoundedCornerShape(3.dp))
-                                .clickable(onClick = onCycleGridCols)
-                                .padding(horizontal = 7.dp, vertical = 2.dp)
-                        )
+                // FILE GRID MODE (Chamfered Folder Tiles with Centered Vector Icons)
+                if (openedFolder == null) {
+                    val categories = remember(visibleApps, state.customCategories) {
+                        val base = listOf("SEMUA") + state.customCategories
+                        val extra = visibleApps.map { it.category }.distinct().filter { it !in base }
+                        base + extra
                     }
+                    LazyVerticalGrid(
+                        columns = GridCells.Fixed(2),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        contentPadding = PaddingValues(12.dp),
+                        modifier = Modifier.fillMaxSize()
+                    ) {
+                        items(categories, key = { "folder_$it" }) { catName ->
+                            val appsInCat = if (catName == "SEMUA") visibleApps
+                            else visibleApps.filter { it.category == catName }
+                            val catUnread = appsInCat.sumOf { notifCounts[it.packageName] ?: 0 }
+                            val chamfer = slid3ChamferShape(12.dp)
 
-                    if (activeCat == "SEMUA" && q.isEmpty()) {
-                        val cats = state.customCategories
-                        LazyVerticalGrid(
-                            columns = GridCells.Fixed(2),
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            items(cats, key = { it }) { catName ->
-                                val catApps = visibleApps.filter { it.category == catName }
-                                val unreadCount = notifs.count { n -> catApps.any { it.packageName == n.packageName } }
-                                val chamfer = slid3ChamferShape(12.dp)
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(94.dp)
-                                        .clip(chamfer)
-                                        .background(pal.surfaceCard)
-                                        .border(1.5.dp, Color.White.copy(alpha = 0.35f), chamfer)
-                                        .clickable { activeCat = catName }
-                                ) {
-                                    // 3dp accent top bar
-                                    Box(modifier = Modifier.fillMaxWidth().height(3.dp).background(pal.orange))
-                                    // Unread badge safely at TOP-LEFT (clear of top-right chamfer!)
-                                    if (unreadCount > 0) {
-                                        Box(
-                                            modifier = Modifier
-                                                .align(Alignment.TopStart)
-                                                .padding(start = 8.dp, top = 8.dp)
-                                                .background(pal.orange, RoundedCornerShape(3.dp))
-                                                .padding(horizontal = 5.dp, vertical = 1.dp)
-                                        ) {
-                                            Text("$unreadCount", color = Color.White, fontWeight = FontWeight.Black, fontSize = 9.sp)
-                                        }
-                                    }
-                                    Column(
-                                        verticalArrangement = Arrangement.Bottom,
-                                        modifier = Modifier.fillMaxSize().padding(10.dp)
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(106.dp)
+                                    .clip(chamfer)
+                                    .background(pal.cobalt.copy(alpha = 0.84f))
+                                    .border(1.5.dp, Color.White.copy(alpha = 0.45f), chamfer)
+                                    .clickable { openedFolder = catName }
+                            ) {
+                                // Folded top-right corner accent
+                                Canvas(modifier = Modifier.fillMaxSize()) {
+                                    val c = 12.dp.toPx() * 1.4f
+                                    drawPath(
+                                        Path().apply {
+                                            moveTo(size.width - c, 0f)
+                                            lineTo(size.width, c)
+                                            lineTo(size.width - c, c)
+                                            close()
+                                        },
+                                        color = pal.orange
+                                    )
+                                }
+
+                                // Top-left unread badge
+                                if (catUnread > 0) {
+                                    Box(
+                                        modifier = Modifier
+                                            .align(Alignment.TopStart)
+                                            .padding(8.dp)
+                                            .clip(RoundedCornerShape(4.dp))
+                                            .background(pal.accent2)
+                                            .padding(horizontal = 6.dp, vertical = 2.dp)
                                     ) {
                                         Text(
-                                            text = catName,
-                                            color = Color.White,
+                                            text = "$catUnread NEW",
+                                            color = pal.navyDeep,
                                             fontFamily = pal.displayFont,
-                                            fontWeight = FontWeight.Black,
-                                            fontStyle = FontStyle.Italic,
-                                            fontSize = 13.sp,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                        Text(
-                                            text = "${catApps.size} APPS",
-                                            color = pal.cyan,
-                                            fontFamily = FontFamily.Monospace,
-                                            fontSize = 9.5.sp
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 9.sp
                                         )
                                     }
                                 }
-                            }
-                        }
-                    } else {
-                        val gridApps = if (q.isNotEmpty()) visibleApps else visibleApps.filter { it.category == activeCat }
-                        LazyVerticalGrid(
-                            columns = GridCells.Fixed(state.gridCols),
-                            contentPadding = PaddingValues(12.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            items(gridApps, key = { it.packageName }) { app ->
-                                var bmp by remember(app.packageName, state.iconPackPackage) { mutableStateOf<ImageBitmap?>(null) }
-                                LaunchedEffect(app.packageName, state.iconPackPackage) { bmp = iconLoader(app) }
+
+                                // Centered Category Vector Icon + Folder Name
                                 Column(
                                     horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                                    verticalArrangement = Arrangement.Center,
+                                    modifier = Modifier.align(Alignment.Center).padding(horizontal = 8.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = categoryIconVector(catName),
+                                        contentDescription = catName,
+                                        tint = Color.White,
+                                        modifier = Modifier.size(30.dp)
+                                    )
+                                    Spacer(modifier = Modifier.height(6.dp))
+                                    Text(
+                                        text = catName,
+                                        color = Color.White,
+                                        fontFamily = pal.displayFont,
+                                        fontWeight = FontWeight.Bold,
+                                        fontStyle = FontStyle.Italic,
+                                        fontSize = 12.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+
+                                // Bottom-right count pill (brc-fm-count)
+                                Box(
                                     modifier = Modifier
-                                        .clip(RoundedCornerShape(6.dp))
-                                        .background(pal.surfaceCard.copy(alpha = 0.7f))
+                                        .align(Alignment.BottomEnd)
+                                        .padding(7.dp)
+                                        .clip(RoundedCornerShape(4.dp))
+                                        .background(pal.navyDeep.copy(alpha = 0.88f))
+                                        .border(1.dp, pal.accent2.copy(alpha = 0.65f), RoundedCornerShape(4.dp))
+                                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                                ) {
+                                    Text(
+                                        text = "${appsInCat.size}",
+                                        color = pal.accent2,
+                                        fontFamily = pal.displayFont,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 9.5.sp
+                                    )
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    // Inside Opened Category Folder
+                    val folderApps = remember(visibleApps, openedFolder) {
+                        if (openedFolder == "SEMUA") visibleApps
+                        else visibleApps.filter { it.category == openedFolder }
+                    }
+                    Column(modifier = Modifier.fillMaxSize()) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 6.dp)
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(pal.navyDeep.copy(alpha = 0.88f))
+                                .border(1.dp, pal.accent2.copy(alpha = 0.6f), RoundedCornerShape(6.dp))
+                                .clickable { openedFolder = null }
+                                .padding(horizontal = 10.dp, vertical = 8.dp)
+                        ) {
+                            Icon(Icons.Rounded.ArrowBack, contentDescription = "Kembali", tint = pal.accent2, modifier = Modifier.size(16.dp))
+                            Icon(categoryIconVector(openedFolder!!), contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
+                            Text(
+                                text = "FOLDER / $openedFolder (${folderApps.size})",
+                                color = Color.White,
+                                fontFamily = pal.displayFont,
+                                fontWeight = FontWeight.Bold,
+                                fontStyle = FontStyle.Italic,
+                                fontSize = 12.sp
+                            )
+                        }
+
+                        LazyVerticalGrid(
+                            columns = GridCells.Fixed(state.gridCols),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                            contentPadding = PaddingValues(12.dp),
+                            modifier = Modifier.fillMaxSize()
+                        ) {
+                            items(folderApps, key = { "grid_${it.packageName}" }) { app ->
+                                val unread = notifCounts[app.packageName] ?: 0
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(pal.navyDeep.copy(alpha = 0.72f))
+                                        .border(1.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(8.dp))
                                         .combinedClickable(
                                             onClick = { onLaunchApp(app) },
-                                            onLongClick = { onLongPressApp(app) }
+                                            onLongClick = {
+                                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                onAppLongPress(app)
+                                            }
                                         )
-                                        .padding(6.dp)
+                                        .padding(vertical = 10.dp, horizontal = 6.dp)
                                 ) {
-                                    Slid3AppIcon(bmp, app.label, state.iconStyle, 38.dp)
+                                    Box {
+                                        Slid3AppIcon(
+                                            bitmap = iconCache[app.packageName],
+                                            fallbackLetter = app.label,
+                                            iconStyle = state.iconStyle,
+                                            size = 40.dp
+                                        )
+                                        if (unread > 0) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .align(Alignment.TopEnd)
+                                                    .size(10.dp)
+                                                    .clip(CircleShape)
+                                                    .background(pal.orange)
+                                                    .border(1.dp, Color.White, CircleShape)
+                                            )
+                                        }
+                                    }
+                                    Spacer(modifier = Modifier.height(6.dp))
                                     Text(
                                         text = app.label,
                                         color = Color.White,
+                                        fontFamily = pal.displayFont,
+                                        fontWeight = FontWeight.Bold,
                                         fontSize = 10.sp,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
@@ -407,124 +764,66 @@ fun AllAppsScreen(
             }
         }
 
-        // CLEAN FLAT BOTTOM CONSOLE DECK
+        // 5. Bottom Deck Back to Home
         Slid3FlatDeck {
-            if (searchOpen) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(pal.surfaceCard, RoundedCornerShape(4.dp))
-                        .border(1.5.dp, pal.orange, RoundedCornerShape(4.dp))
-                        .padding(horizontal = 10.dp, vertical = 7.dp)
-                ) {
-                    Icon(Icons.Default.Search, contentDescription = null, tint = pal.cyan, modifier = Modifier.size(16.dp))
-                    BasicTextField(
-                        value = query,
-                        onValueChange = { query = it },
-                        singleLine = true,
-                        textStyle = TextStyle(color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium),
-                        cursorBrush = SolidColor(pal.orange),
-                        modifier = Modifier.weight(1f),
-                        decorationBox = { inner ->
-                            if (query.isEmpty()) Text("Cari app / hitung (mis. 45*12)...", color = Color.White.copy(alpha = 0.5f), fontSize = 12.sp)
-                            inner()
-                        }
-                    )
-                    Icon(
-                        Icons.Default.Close,
-                        contentDescription = "Tutup",
-                        tint = Color.White,
-                        modifier = Modifier.size(16.dp).clickable {
-                            query = ""
-                            onSearchOpenChange(false)
-                        }
-                    )
-                }
-                Spacer(modifier = Modifier.height(6.dp))
-            }
-
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
                 modifier = Modifier.fillMaxWidth()
             ) {
-                val chipsRow: @Composable RowScope.() -> Unit = {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
-                        modifier = Modifier.weight(1f).horizontalScroll(rememberScrollState())
-                    ) {
-                        val allCats = listOf("SEMUA") + state.customCategories
-                        allCats.forEach { c ->
-                            val sel = activeCat == c
-                            Text(
-                                text = c,
-                                color = Color.White,
-                                fontFamily = pal.displayFont,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 10.sp,
-                                modifier = Modifier
-                                    .background(if (sel) pal.orange else pal.cobalt.copy(alpha = 0.65f), RoundedCornerShape(4.dp))
-                                    .border(1.dp, if (sel) Color.White else Color.White.copy(alpha = 0.25f), RoundedCornerShape(4.dp))
-                                    .clickable { activeCat = c }
-                                    .padding(horizontal = 8.dp, vertical = 6.dp)
-                            )
-                        }
-                    }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(pal.cobalt)
+                        .border(1.dp, Color.White.copy(alpha = 0.55f), RoundedCornerShape(6.dp))
+                        .clickable(onClick = onBackHome)
+                        .padding(horizontal = 12.dp, vertical = 7.dp)
+                ) {
+                    Icon(Icons.Rounded.ArrowBack, contentDescription = "Home", tint = Color.White, modifier = Modifier.size(15.dp))
+                    Text(
+                        text = "HOME",
+                        color = Color.White,
+                        fontFamily = pal.displayFont,
+                        fontWeight = FontWeight.Bold,
+                        fontStyle = FontStyle.Italic,
+                        fontSize = 11.sp
+                    )
                 }
-                val controlsRow: @Composable () -> Unit = {
-                    Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier
-                                .size(34.dp)
-                                .background(if (searchOpen) pal.orange else pal.cobalt, RoundedCornerShape(4.dp))
-                                .border(1.5.dp, Color.White, RoundedCornerShape(4.dp))
-                                .clickable { onSearchOpenChange(!searchOpen) }
-                        ) {
-                            Icon(Icons.Default.Search, contentDescription = "Cari", tint = Color.White, modifier = Modifier.size(17.dp))
-                        }
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier
-                                .size(34.dp)
-                                .background(pal.orange, RoundedCornerShape(4.dp))
-                                .border(1.5.dp, Color.White, RoundedCornerShape(4.dp))
-                                .clickable(onClick = onToggleMode)
-                        ) {
-                            Icon(
-                                if (state.allAppsMode == AllAppsMode.LIST) Icons.Default.GridView else Icons.Default.ViewList,
-                                contentDescription = "Mode",
-                                tint = Color.White,
-                                modifier = Modifier.size(17.dp)
-                            )
-                        }
-                    }
-                }
-                if (state.leftHanded) {
-                    controlsRow()
-                    chipsRow()
-                } else {
-                    chipsRow()
-                    controlsRow()
-                }
+                Text(
+                    text = if (state.allAppsMode == AllAppsMode.LIST) "NIAGARA A-Z RAIL" else "FILE GRID ${state.gridCols} KOLOM",
+                    color = pal.accent2,
+                    fontFamily = pal.displayFont,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 10.sp,
+                    letterSpacing = 0.8.sp
+                )
             }
         }
     }
 }
 
-private fun evalSimpleCalc(expr: String): String? {
-    if (expr.length < 3 || !expr.matches(Regex("""^[0-9.+\-*/()\s]+$"""))) return null
-    val m = Regex("""^\s*(-?[0-9.]+)\s*([+\-*/])\s*(-?[0-9.]+)\s*$""").matchEntire(expr) ?: return null
-    val a = m.groupValues[1].toDoubleOrNull() ?: return null
-    val b = m.groupValues[3].toDoubleOrNull() ?: return null
-    val res = when (m.groupValues[2]) {
-        "+" -> a + b
-        "-" -> a - b
-        "*" -> a * b
-        "/" -> if (b != 0.0) a / b else return null
-        else -> return null
+@Composable
+private fun ModePillBtn(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    selected: Boolean,
+    onClick: () -> Unit
+) {
+    val pal = LocalSlid3Palette.current
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .width(38.dp)
+            .fillMaxHeight()
+            .background(if (selected) pal.orange else Color.Transparent)
+            .clickable(onClick = onClick)
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = Color.White,
+            modifier = Modifier.size(18.dp)
+        )
     }
-    return if (res % 1.0 == 0.0) res.toLong().toString() else String.format(Locale.US, "%.2f", res)
 }
