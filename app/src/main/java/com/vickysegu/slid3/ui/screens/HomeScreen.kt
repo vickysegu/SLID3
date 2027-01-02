@@ -913,14 +913,14 @@ private fun StageMusicCard(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                TransportIconBtn(Icons.Rounded.SkipPrevious, "Sebelumnya", onPrev)
+                TransportIconBtn(icon = Icons.Rounded.SkipPrevious, desc = "Sebelumnya", onClick = onPrev)
                 TransportIconBtn(
                     icon = if (mediaState.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                     desc = if (mediaState.isPlaying) "Jeda" else "Putar",
                     highlighted = true,
                     onClick = onPlayPause
                 )
-                TransportIconBtn(Icons.Rounded.SkipNext, "Berikutnya", onNext)
+                TransportIconBtn(icon = Icons.Rounded.SkipNext, desc = "Berikutnya", onClick = onNext)
             }
         }
     }
@@ -1682,14 +1682,14 @@ private fun NowPlayingModal(
             )
             Spacer(modifier = Modifier.height(14.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                TransportIconBtn(Icons.Rounded.SkipPrevious, "Sebelumnya", onPrev)
+                TransportIconBtn(icon = Icons.Rounded.SkipPrevious, desc = "Sebelumnya", onClick = onPrev)
                 TransportIconBtn(
                     icon = if (mediaState.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                     desc = if (mediaState.isPlaying) "Jeda" else "Putar",
                     highlighted = true,
                     onClick = onPlayPause
                 )
-                TransportIconBtn(Icons.Rounded.SkipNext, "Berikutnya", onNext)
+                TransportIconBtn(icon = Icons.Rounded.SkipNext, desc = "Berikutnya", onClick = onNext)
             }
             Spacer(modifier = Modifier.height(14.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

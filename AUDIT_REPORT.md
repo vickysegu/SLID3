@@ -22,22 +22,22 @@
 
 ### Findings and fixes
 
-1. **High — ZIP update did not compile.** Calculator regex literals contained unsupported Kotlin string escapes. Replaced them with raw strings.
+1. **High — Latest overwrite did not compile.** The alpha-bubble animation was invoked from an invalid Compose scope, and media transport callbacks were passed positionally into a Boolean parameter. Wrapped the animation in a `Column` scope and used named callback arguments.
 2. **High — API 27 display-cutout attribute in base resources caused a lint build error with minSdk 26.** Moved the theme override into `values-v27`.
-3. **Medium — All Apps category chips did not filter list mode.** Restored category filtering and added it to the `visibleApps` memoization inputs; the regression assertion passes.
+3. **Medium — All Apps category selection was missing in list mode.** Restored category chips and filtering; the regression assertion passes.
 4. **Medium — Backup was enabled and data-extraction rules were not referenced by the manifest.** Disabled backup and connected the existing extraction rules.
 5. **Medium — DOM XSS in the web demo's imported category metadata.** Escaped category values at HTML-rendering sinks and added a regression test for an HTML payload.
 6. **Low — Activity Back/Home callbacks were stored in static companion properties.** Changed them to Activity instance properties.
 7. **Low — Portfolio URL was misspelled in the external link.** Corrected the URL.
 
-The overwrite at commit `f643671` reintroduced backup, category-filter, theme API-level, and Activity callback issues. These were fixed before the final successful build.
+The overwrite at commit `373a322` introduced compile failures and regressed backup protection and list-category filtering. It also placed an API 27 theme attribute in the base resource. These were corrected before the final successful build.
 
 ### Other checks
 - Android manifest disables backup and references data-extraction exclusions.
 - Notification listener binding permission is declared; enabling notification access remains a user action.
 - `QUERY_ALL_PACKAGES` is used for launcher app discovery. This broad visibility permission is functionally relevant but should be checked against distribution-store policy.
 - The repository has no declared Android unit/instrumentation test sources.
-- Android lint reports **13 warnings, 0 errors**. They include six dependency-version notices, resource reflection needed for external icon packs, a locale-formatting warning, a Compose layout warning, adaptive-icon metadata, and an unnecessary `v26` resource-folder qualifier. Compilation also reports a deprecated `Icons.Filled.ViewList` use.
+- Android lint reports **15 warnings, 0 errors**: seven dependency-version notices, three Compose modifier-parameter warnings, two resource-reflection warnings, and three icon/resource metadata warnings. Kotlin compilation reports deprecated Compose icon usages.
 
 ## Security Review
 
@@ -56,7 +56,7 @@ The scoped security review reported no additional exploitable vulnerability in t
 ## Testing
 - Node static/regression checks: **11 passed, 0 failed** (`node --test tests/audit-static.test.js`).
 - Gradle `test`: task succeeded, but debug/release unit-test tasks were `NO-SOURCE` (no Android unit tests exist).
-- Android lint: completed with **13 warnings, 0 errors**.
+- Android lint: completed with **15 warnings, 0 errors**.
 - Device/emulator UI or runtime smoke test: **not run**; `adb` is not installed.
 
 ## Remaining Risks and Release Readiness
@@ -66,4 +66,4 @@ The scoped security review reported no additional exploitable vulnerability in t
 - Lint warnings remain; dependency upgrades were not attempted because they require a compatibility review.
 
 ## Final Status
-**PARTIAL** — corrected source based on checked-out commit `f643671` passes static checks, lint, and debug/release builds. **Not release-ready** until production signing and device-level smoke testing are completed.
+**PARTIAL** — corrected source based on checked-out commit `373a322` passes static checks, lint, and debug/release builds. **Not release-ready** until production signing and device-level smoke testing are completed.

@@ -54,12 +54,13 @@ test("Debug and release build types are present", () => {
 test("All Apps category filtering is implemented in list mode", () => {
     const source = read("app/src/main/java/com/vickysegu/slid3/ui/screens/AllAppsScreen.kt");
     assert.match(source, /val passesCategory = activeCat == "SEMUA" \|\| q\.isNotEmpty\(\) \|\| app\.category == activeCat/);
+    assert.match(source, /LazyRow\([\s\S]*?items\(listCategories, key = \{ "list_category_\$it" \}\)/);
 });
 
 test("Home clock refreshes through a clock tick", () => {
     const source = read("app/src/main/java/com/vickysegu/slid3/ui/screens/HomeScreen.kt");
-    assert.match(source, /nowMillis/);
-    assert.match(source, /delay\(15_000L\)/);
+    assert.match(source, /var nowMs by remember \{ mutableLongStateOf\(System\.currentTimeMillis\(\)\) \}/);
+    assert.match(source, /nowMs = System\.currentTimeMillis\(\)[\s\S]*?delay\(1000L\)/);
 });
 
 test("Portfolio URL is consistent and valid", () => {

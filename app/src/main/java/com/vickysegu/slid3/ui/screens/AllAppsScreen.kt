@@ -81,6 +81,7 @@ fun AllAppsScreen(
 
     var searchQuery by remember { mutableStateOf("") }
     var openedFolder by remember { mutableStateOf<String?>(null) }
+    var activeCat by remember { mutableStateOf("SEMUA") }
 
     LaunchedEffect(initialFocusSearch) {
         if (initialFocusSearch) {
@@ -99,12 +100,19 @@ fun AllAppsScreen(
             .sortedBy { it.label.lowercase() }
     }
 
-    val filteredApps = remember(visibleApps, searchQuery) {
+    val filteredApps = remember(visibleApps, searchQuery, activeCat) {
         val q = searchQuery.trim().lowercase()
-        if (q.isEmpty()) visibleApps
-        else visibleApps.filter {
-            it.label.lowercase().contains(q) || it.category.lowercase().contains(q)
+        visibleApps.filter { app ->
+            val passesCategory = activeCat == "SEMUA" || q.isNotEmpty() || app.category == activeCat
+            val passesQuery = q.isEmpty() ||
+                app.label.lowercase().contains(q) ||
+                app.category.lowercase().contains(q)
+            passesCategory && passesQuery
         }
+    }
+
+    val listCategories = remember(visibleApps) {
+        listOf("SEMUA") + visibleApps.map { it.category }.filter { it.isNotBlank() }.distinct().sorted()
     }
 
     // Recent apps list
@@ -230,6 +238,32 @@ fun AllAppsScreen(
                     selected = state.allAppsMode == AllAppsMode.GRID,
                     onClick = { onModeChange(AllAppsMode.GRID) }
                 )
+            }
+        }
+
+        if (state.allAppsMode == AllAppsMode.LIST && listCategories.size > 1) {
+            LazyRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                contentPadding = PaddingValues(horizontal = 12.dp),
+                modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp)
+            ) {
+                items(listCategories, key = { "list_category_$it" }) { category ->
+                    val selected = activeCat == category
+                    Text(
+                        text = category,
+                        color = if (selected) pal.navyDeep else Color.White,
+                        fontFamily = pal.displayFont,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 10.sp,
+                        maxLines = 1,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(if (selected) pal.orange else pal.navyDeep.copy(alpha = 0.9f))
+                            .border(1.dp, Color.White.copy(alpha = if (selected) 0.75f else 0.35f), RoundedCornerShape(6.dp))
+                            .clickable { activeCat = category }
+                            .padding(horizontal = 10.dp, vertical = 6.dp)
+                    )
+                }
             }
         }
 
@@ -532,10 +566,7 @@ fun AllAppsScreen(
                     }
 
                     // Floating #alpha-bubble beside the Niagara rail
-                    AnimatedVisibility(
-                        visible = railActive && activeLetter != null,
-                        enter = fadeIn(),
-                        exit = fadeOut(),
+                    Column(
                         modifier = Modifier
                             .align(if (state.leftHanded) Alignment.CenterStart else Alignment.CenterEnd)
                             .padding(
@@ -543,22 +574,28 @@ fun AllAppsScreen(
                                 end = if (state.leftHanded) 0.dp else 48.dp
                             )
                     ) {
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier
-                                .size(62.dp)
-                                .clip(CircleShape)
-                                .background(pal.orange)
-                                .border(2.5.dp, Color.White, CircleShape)
+                        AnimatedVisibility(
+                            visible = railActive && activeLetter != null,
+                            enter = fadeIn(),
+                            exit = fadeOut()
                         ) {
-                            Text(
-                                text = activeLetter.orEmpty(),
-                                color = Color.White,
-                                fontFamily = pal.displayFont,
-                                fontWeight = FontWeight.Bold,
-                                fontStyle = FontStyle.Italic,
-                                fontSize = 28.sp
-                            )
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .size(62.dp)
+                                    .clip(CircleShape)
+                                    .background(pal.orange)
+                                    .border(2.5.dp, Color.White, CircleShape)
+                            ) {
+                                Text(
+                                    text = activeLetter.orEmpty(),
+                                    color = Color.White,
+                                    fontFamily = pal.displayFont,
+                                    fontWeight = FontWeight.Bold,
+                                    fontStyle = FontStyle.Italic,
+                                    fontSize = 28.sp
+                                )
+                            }
                         }
                     }
                 }
