@@ -66,6 +66,7 @@ import kotlin.math.abs
 
 class MainActivity : ComponentActivity() {
     private lateinit var sfx: Slid3SfxEngine
+    private var backHandlerRef: (() -> Unit)? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -514,7 +515,7 @@ class MainActivity : ComponentActivity() {
                             onResetDefaults = { scope.launch { prefs.save(LauncherStateData()) } },
                             onOpenViseguPortfolio = {
                                 runCatching {
-                                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://vickyegu.github.io")))
+                                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://vickysegu.github.io")))
                                 }
                             },
                             onClose = { settingsOpen = false }
@@ -530,9 +531,6 @@ class MainActivity : ComponentActivity() {
         sfx.release()
     }
 
-    companion object {
-        private var backHandlerRef: (() -> Unit)? = null
-    }
 }
 
 @Composable

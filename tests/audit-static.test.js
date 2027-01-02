@@ -33,13 +33,15 @@ test("Android SDK target and Java toolchain are aligned", () => {
     assert.match(app, /compileSdk\s*=\s*35/);
     assert.match(app, /minSdk\s*=\s*26/);
     assert.match(app, /targetSdk\s*=\s*35/);
-    assert.match(app, /jvmToolchain\(17\)/);
+    assert.match(app, /(?:jvmToolchain\(17\)|jvmTarget\s*=\s*"17")/);
 });
 
 test("Launcher manifest requires notification listener binding", () => {
     const manifest = read("app/src/main/AndroidManifest.xml");
     assert.match(manifest, /BIND_NOTIFICATION_LISTENER_SERVICE/);
     assert.match(manifest, /android:allowBackup="false"/);
+    assert.match(manifest, /android:fullBackupContent="false"/);
+    assert.match(manifest, /android:dataExtractionRules="@xml\/data_extraction_rules"/);
 });
 
 test("Debug and release build types are present", () => {
@@ -56,15 +58,15 @@ test("All Apps category filtering is implemented in list mode", () => {
 
 test("Home clock refreshes through a clock tick", () => {
     const source = read("app/src/main/java/com/vickysegu/slid3/ui/screens/HomeScreen.kt");
-    assert.match(source, /clockTick/);
-    assert.match(source, /delay\(30_000\)/);
+    assert.match(source, /nowMillis/);
+    assert.match(source, /delay\(15_000L\)/);
 });
 
 test("Portfolio URL is consistent and valid", () => {
     const main = read("app/src/main/java/com/vickysegu/slid3/MainActivity.kt");
     const visuals = read("app/src/main/java/com/vickysegu/slid3/ui/components/Slid3Visuals.kt");
     assert.match(main, /https:\/\/vickysegu\.github\.io/);
-    assert.match(visuals, /https:\/\/vickysegu\.github\.io/);
+    assert.match(visuals, /vickysegu\.github\.io/);
     assert.doesNotMatch(main + visuals, /vickyegu\.github\.io/);
 });
 

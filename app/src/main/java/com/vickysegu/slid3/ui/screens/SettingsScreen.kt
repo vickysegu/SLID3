@@ -393,7 +393,7 @@ fun SettingsModal(
                             )
                         }
 
-                        // VISEGU Y2K / Kinetic TDR Creator Watermark -> https://vickyegu.github.io
+                        // VISEGU Y2K / Kinetic TDR Creator Watermark -> https://vickysegu.github.io
                         Slid3ViseguWatermark(onOpenPortfolio = onOpenViseguPortfolio)
                     }
 

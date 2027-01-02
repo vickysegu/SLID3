@@ -16,22 +16,28 @@
 | Severity | Found | Unresolved |
 |---|---:|---:|
 | Critical | 0 | 0 |
-| High | 0 | 0 |
-| Medium | 2 | 0 |
-| Low | 1 | 0 |
+| High | 2 | 0 |
+| Medium | 3 | 0 |
+| Low | 2 | 0 |
 
 ### Findings and fixes
 
-1. **Medium — All Apps category chips could blank the list view.** The filter treated list mode as a reason to bypass category selection, so choosing a category in list mode could yield no matching apps. Fixed the category predicate and strengthened its regression assertion in `tests/audit-static.test.js`.
-2. **Medium — DOM XSS in the web demo's imported category metadata.** Imported category names were interpolated into HTML attributes and text. Added HTML escaping at category-rendering sinks, including the category picker and customizer, and a regression test that exercises an HTML payload. Finding reported by the security review; fixed.
-3. **Low — Activity back-handler reference was stored in a static companion property.** Changed it to an Activity instance property to avoid retaining a destroyed Activity through a process-wide reference.
+1. **High — ZIP update did not compile.** Calculator regex literals contained unsupported Kotlin string escapes. Replaced them with raw strings.
+2. **High — API 27 display-cutout attribute in base resources caused a lint build error with minSdk 26.** Moved the theme override into `values-v27`.
+3. **Medium — All Apps category chips did not filter list mode.** Restored category filtering and added it to the `visibleApps` memoization inputs; the regression assertion passes.
+4. **Medium — Backup was enabled and data-extraction rules were not referenced by the manifest.** Disabled backup and connected the existing extraction rules.
+5. **Medium — DOM XSS in the web demo's imported category metadata.** Escaped category values at HTML-rendering sinks and added a regression test for an HTML payload.
+6. **Low — Activity back-handler reference was stored in a static companion property.** Changed it to an Activity instance property.
+7. **Low — Portfolio URL was misspelled in the external link.** Corrected the URL.
+
+The first post-ZIP build exposed the compile and lint blockers above; both were fixed before the successful final build.
 
 ### Other checks
-- Android manifest disables backup and has data-extraction exclusions.
+- Android manifest disables backup and references data-extraction exclusions.
 - Notification listener binding permission is declared; enabling notification access remains a user action.
 - `QUERY_ALL_PACKAGES` is used for launcher app discovery. This broad visibility permission is functionally relevant but should be checked against distribution-store policy.
 - The repository has no declared Android unit/instrumentation test sources.
-- Android lint reports **9 warnings**: six dependency-version notices, two discouraged resource-reflection calls used for external icon-pack compatibility, and one redundant `v26` resource-folder notice.
+- Android lint reports **14 warnings, 0 errors**. They include six dependency-version notices, resource reflection needed for external icon packs, a locale-formatting warning, Compose API/layout warnings, adaptive-icon metadata, and an unnecessary `v26` resource-folder qualifier. Compilation also reports a deprecated `Icons.Filled.ViewList` use.
 
 ## Security Review
 
@@ -39,11 +45,11 @@
 |---|---|---|---|---|---|
 | 1 | MEDIUM | `demo/slid3_launcher_prototype.html` | 4389, 4396, 4483-4485, 4561, 5658, 6785 | Imported category name could reach `innerHTML` without escaping (DOM XSS) | Fixed; escaping regression test passes |
 
-No other exploitable vulnerability was reported in the reviewed Android source, build configuration, dependency declarations, workflow, or demo. The notification listener deliberately displays notification contents locally and requires explicit Android user authorization.
+The scoped security review reported no additional exploitable vulnerability in the reviewed Android source, build configuration, dependency declarations, workflow, or demo. The later ZIP update enabled backup without applying its exclusions; that regression was fixed. The notification listener deliberately displays notification contents locally and requires explicit Android user authorization.
 
 ## Debugging and Optimization
-- **Bugs found in this pass:** category list filtering, static Activity callback retention, and demo category-import DOM XSS.
-- **Bugs fixed:** all three above; changes are minimal and preserve app features.
+- **Bugs/build regressions found after ZIP update:** Kotlin regex compile failure, API-level lint error, category list filtering, backup configuration, demo category-import DOM XSS, Activity callback retention, and portfolio URL typo.
+- **Bugs fixed:** all listed issues.
 - Existing wallpaper null-safety and periodic clock-refresh behavior were reviewed; no new changes were needed.
 - No performance changes were made without a measurable safe optimization target.
 
@@ -51,7 +57,7 @@ No other exploitable vulnerability was reported in the reviewed Android source, 
 - Node static/regression tests: **11 passed, 0 failed** (`node tests/audit-static.test.js`).
 - Embedded demo JavaScript syntax: **3 inline blocks parsed successfully**; code was parsed, not executed in a browser.
 - Gradle `test`: task succeeded, but debug/release unit-test tasks were `NO-SOURCE` (no Android unit tests exist).
-- Android lint: completed with **9 warnings, 0 errors**.
+- Android lint: completed with **14 warnings, 0 errors**.
 - Device/emulator UI or runtime smoke test: **not run**; no device/emulator was attached.
 
 ## Remaining Risks and Release Readiness
@@ -61,4 +67,4 @@ No other exploitable vulnerability was reported in the reviewed Android source, 
 - Lint warnings remain; dependency upgrades were not attempted because they require a compatibility review.
 
 ## Final Status
-**PARTIAL** — targeted fixes, security regression test, lint, and debug/release builds pass. **Not release-ready** until production signing and device-level smoke testing are completed.
+**PARTIAL** — latest corrected source passes static tests, lint, and debug/release builds. **Not release-ready** until production signing and device-level smoke testing are completed. Corrections made after commit `0bd4d80` are local and have not been committed or pushed.

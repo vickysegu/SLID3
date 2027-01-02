@@ -76,12 +76,13 @@ fun AllAppsScreen(
     val calcResult = remember(q) { evalSimpleCalc(q) }
 
     // Hidden apps stay hidden EXCEPT when actively searched in [🔍]
-    val visibleApps = remember(allApps, state.hiddenApps, q) {
+    val visibleApps = remember(allApps, state.hiddenApps, q, activeCat) {
         allApps.filter { app ->
             val hidden = app.packageName in state.hiddenApps
             val passesHidden = !hidden || q.isNotEmpty()
             val passesQuery = q.isEmpty() || app.label.lowercase().contains(q) || app.category.lowercase().contains(q)
-            passesHidden && passesQuery
+            val passesCategory = activeCat == "SEMUA" || q.isNotEmpty() || app.category == activeCat
+            passesHidden && passesQuery && passesCategory
         }
     }
 
@@ -482,8 +483,8 @@ fun AllAppsScreen(
 }
 
 private fun evalSimpleCalc(expr: String): String? {
-    if (expr.length < 3 || !expr.matches(Regex("^[0-9.+\-*/()\s]+$"))) return null
-    val m = Regex("^\s*(-?[0-9.]+)\s*([+\-*/])\s*(-?[0-9.]+)\s*$").matchEntire(expr) ?: return null
+    if (expr.length < 3 || !expr.matches(Regex("""^[0-9.+*/()\s-]+$"""))) return null
+    val m = Regex("""^\s*(-?[0-9.]+)\s*([-+*/])\s*(-?[0-9.]+)\s*$""").matchEntire(expr) ?: return null
     val a = m.groupValues[1].toDoubleOrNull() ?: return null
     val b = m.groupValues[3].toDoubleOrNull() ?: return null
     val res = when (m.groupValues[2]) {
