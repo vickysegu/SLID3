@@ -415,15 +415,10 @@ class MainActivity : ComponentActivity() {
                             val peekListTopPx = with(density) { 96.dp.toPx() }
 
                             awaitEachGesture {
-                                val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                                val pass = if (currentScreen == LauncherScreen.NOTIF_HUB) PointerEventPass.Main else PointerEventPass.Initial
+                                val down = awaitFirstDown(requireUnconsumed = false, pass = pass)
                                 // On Home, let Hero Stage handle its own horizontal/vertical card swipe!
                                 if (currentScreen == LauncherScreen.HOME && down.position.y < stageExcludeBottomPx) {
-                                    return@awaitEachGesture
-                                }
-                                // On Notif Hub, only intercept horizontal swipes starting near the right edge
-                                // so notification cards can freely swipe-left-to-dismiss and swipe-right-to-reply!
-                                val startedNearRightEdge = down.position.x >= (size.width - notifHubRightEdgePx)
-                                if (currentScreen == LauncherScreen.NOTIF_HUB && !startedNearRightEdge && down.position.y > topPullEdgePx) {
                                     return@awaitEachGesture
                                 }
 
@@ -434,9 +429,10 @@ class MainActivity : ComponentActivity() {
                                 var lastScrub = -1
 
                                 while (true) {
-                                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                                    val event = awaitPointerEvent(pass)
                                     val change = event.changes.firstOrNull { it.id == down.id } ?: break
                                     if (!change.pressed) break
+                                    if (pass == PointerEventPass.Main && change.isConsumed) break
 
                                     val dx = change.position.x - change.previousPosition.x
                                     val dy = change.position.y - change.previousPosition.y
@@ -499,7 +495,7 @@ class MainActivity : ComponentActivity() {
                                             }
                                         }
                                         LauncherScreen.NOTIF_HUB -> {
-                                            if (startedNearRightEdge && totalX <= -appsCommitPx) {
+                                            if (totalX <= -appsCommitPx) {
                                                 sfx.back(state.soundOn)
                                                 navigateTo(LauncherScreen.HOME)
                                             }
@@ -992,6 +988,7 @@ class MainActivity : ComponentActivity() {
                         enter = fadeIn(),
                         exit = fadeOut()
                     ) {
+                        var isFullscreen by remember { mutableStateOf(false) }
                         SettingsScreen(
                             state = state,
                             allApps = allApps,
@@ -999,6 +996,17 @@ class MainActivity : ComponentActivity() {
                             isDefaultLauncher = isDefaultHome,
                             notifPermissionGranted = notifPerm,
                             accessibilityEnabled = accessibilityOn,
+                            fullscreenImmersive = isFullscreen,
+                            onToggleFullscreen = {
+                                isFullscreen = !isFullscreen
+                                val ctrl = androidx.core.view.WindowCompat.getInsetsController(window, window.decorView)
+                                if (isFullscreen) {
+                                    ctrl.hide(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+                                    ctrl.systemBarsBehavior = androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                                } else {
+                                    ctrl.show(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+                                }
+                            },
                             onUpdateState = { next -> lifecycleScope.launch { prefs.save(next) } },
                             onUnhideApp = { pkg ->
                                 sfx.confirm(state.soundOn)
@@ -1025,6 +1033,11 @@ class MainActivity : ComponentActivity() {
                             onOpenNotifSettings = { openNotifAccessSettings() },
                             onOpenAccessibilitySettings = {
                                 runCatching { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
+                            },
+                            onTestControlCenter = {
+                                sfx.tick(state.soundOn)
+                                showSettings = false
+                                expandSystemControlCenter()
                             },
                             onExportJson = {
                                 val json = prefs.exportToJson(state)

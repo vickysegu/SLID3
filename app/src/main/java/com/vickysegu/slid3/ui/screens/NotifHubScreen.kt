@@ -264,8 +264,8 @@ fun NotifHubScreen(
                                         )
                                     }
                                     .clip(cardShape)
-                                    .background(if (isPinned) pal.cobalt.copy(alpha = 0.96f) else pal.navyDeep.copy(alpha = 0.94f))
-                                    .border(1.5.dp, if (isPinned) pal.orange else Color.White.copy(alpha = 0.45f), cardShape)
+                                    .background(if (isPinned) pal.cobalt.copy(alpha = 0.96f) else Color.White.copy(alpha = 0.96f))
+                                    .border(1.5.dp, if (isPinned) pal.orange else pal.cobalt.copy(alpha = 0.85f), cardShape)
                                     .clickable { onOpenNotif(item) }
                             ) {
                                 // Left Avatar Box (.brc-msg-avatar-box) with Real App Icon
@@ -273,7 +273,7 @@ fun NotifHubScreen(
                                     contentAlignment = Alignment.Center,
                                     modifier = Modifier
                                         .width(58.dp)
-                                        .padding(start = 12.dp, end = 6.dp, top = 10.dp, bottom = 10.dp)
+                                        .padding(start = 12.dp, end = 6.dp, top = 8.dp, bottom = 8.dp)
                                 ) {
                                     Slid3AppIcon(
                                         bitmap = iconCache[item.packageName],
@@ -290,8 +290,8 @@ fun NotifHubScreen(
                                         horizontalArrangement = Arrangement.SpaceBetween,
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .background(if (isPinned) pal.orange else Color.White)
-                                            .padding(start = 10.dp, end = 12.dp, top = 4.dp, bottom = 4.dp)
+                                            .background(if (isPinned) Color.White else pal.cobalt)
+                                            .padding(start = 10.dp, end = 10.dp, top = 4.dp, bottom = 4.dp)
                                     ) {
                                         Row(
                                             verticalAlignment = Alignment.CenterVertically,
@@ -300,40 +300,46 @@ fun NotifHubScreen(
                                         ) {
                                             Text(
                                                 text = item.sender.uppercase(),
-                                                color = if (isPinned) Color.White else pal.navyDeep,
+                                                color = if (isPinned) pal.navyDeep else Color.White,
                                                 fontFamily = pal.displayFont,
                                                 fontWeight = FontWeight.Bold,
                                                 fontStyle = FontStyle.Italic,
-                                                fontSize = 11.5.sp,
+                                                fontSize = 11.sp,
                                                 maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f, fill = false)
                                             )
                                             Text(
                                                 text = item.timeLabel,
-                                                color = if (isPinned) Color.White.copy(alpha = 0.85f) else pal.cobalt,
+                                                color = if (isPinned) pal.orange else pal.accent2,
                                                 fontFamily = pal.displayFont,
                                                 fontWeight = FontWeight.Bold,
-                                                fontSize = 9.5.sp
+                                                fontSize = 9.5.sp,
+                                                maxLines = 1,
+                                                softWrap = false
                                             )
                                         }
 
-                                        Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                                        Row(
+                                            horizontalArrangement = Arrangement.spacedBy(7.dp),
+                                            modifier = Modifier.padding(start = 6.dp)
+                                        ) {
                                             Icon(
                                                 imageVector = if (isPinned) Icons.Rounded.Star else Icons.Rounded.StarBorder,
                                                 contentDescription = "Sematkan",
-                                                tint = if (isPinned) Color.White else pal.navyDeep,
+                                                tint = if (isPinned) pal.orange else Color.White,
                                                 modifier = Modifier.size(15.dp).clickable { onTogglePinApp(item.packageName) }
                                             )
                                             Icon(
                                                 imageVector = if (isMuted) Icons.Rounded.VolumeOff else Icons.Rounded.VolumeUp,
                                                 contentDescription = "Bisukan",
-                                                tint = if (isPinned) Color.White else pal.navyDeep,
+                                                tint = if (isPinned) pal.navyDeep else Color.White,
                                                 modifier = Modifier.size(15.dp).clickable { onToggleMuteApp(item.packageName) }
                                             )
                                             Icon(
                                                 imageVector = Icons.Rounded.Close,
                                                 contentDescription = "Hapus",
-                                                tint = if (isPinned) Color.White else pal.orange,
+                                                tint = if (isPinned) pal.orange else pal.accent2,
                                                 modifier = Modifier.size(15.dp).clickable { onDismissNotif(item) }
                                             )
                                         }
@@ -344,12 +350,13 @@ fun NotifHubScreen(
                                         horizontalArrangement = Arrangement.SpaceBetween,
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .padding(start = 10.dp, end = 12.dp, top = 7.dp, bottom = 9.dp)
+                                            .padding(start = 10.dp, end = 10.dp, top = 6.dp, bottom = 8.dp)
                                     ) {
                                         Text(
                                             text = item.text,
-                                            color = Color.White.copy(alpha = 0.94f),
-                                            fontSize = 12.sp,
+                                            color = if (isPinned) Color.White else pal.navyDeep,
+                                            fontSize = 11.5.sp,
+                                            fontWeight = FontWeight.Medium,
                                             maxLines = 2,
                                             overflow = TextOverflow.Ellipsis,
                                             modifier = Modifier.weight(1f)

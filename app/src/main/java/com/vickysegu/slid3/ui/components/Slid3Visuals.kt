@@ -311,7 +311,7 @@ fun Slid3VectorWallpaper(
     }
 }
 
-/** Draw 4 Y2K L-shaped corner brackets (.brc-corner) + subtle showcase grid inside Hero Stage */
+/** Draw subtle showcase grid inside Hero Stage (prototype v6.9 hides .brc-corner brackets) */
 fun DrawScope.drawStageGridAndCorners(accent: Color, gridColor: Color) {
     val step = 22.dp.toPx()
     var x = step
@@ -324,21 +324,6 @@ fun DrawScope.drawStageGridAndCorners(accent: Color, gridColor: Color) {
         drawLine(gridColor, Offset(0f, y), Offset(size.width, y), 1.dp.toPx())
         y += step
     }
-    val len = 10.dp.toPx()
-    val pad = 5.dp.toPx()
-    val sw = 2.dp.toPx()
-    // Top-left
-    drawLine(accent, Offset(pad, pad), Offset(pad + len, pad), sw)
-    drawLine(accent, Offset(pad, pad), Offset(pad, pad + len), sw)
-    // Top-right
-    drawLine(accent, Offset(size.width - pad, pad), Offset(size.width - pad - len, pad), sw)
-    drawLine(accent, Offset(size.width - pad, pad), Offset(size.width - pad, pad + len), sw)
-    // Bottom-left
-    drawLine(accent, Offset(pad, size.height - pad), Offset(pad + len, size.height - pad), sw)
-    drawLine(accent, Offset(pad, size.height - pad), Offset(pad, size.height - pad - len), sw)
-    // Bottom-right
-    drawLine(accent, Offset(size.width - pad, size.height - pad), Offset(size.width - pad - len, size.height - pad), sw)
-    drawLine(accent, Offset(size.width - pad, size.height - pad), Offset(size.width - pad, size.height - pad - len), sw)
 }
 
 /**

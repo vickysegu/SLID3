@@ -285,40 +285,45 @@ fun AllAppsScreen(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
-                                recentEntries.forEach { app ->
-                                    Column(
-                                        horizontalAlignment = Alignment.CenterHorizontally,
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .clip(RoundedCornerShape(6.dp))
-                                            .background(pal.cobalt.copy(alpha = 0.78f))
-                                            .border(1.dp, Color.White.copy(alpha = 0.35f), RoundedCornerShape(6.dp))
-                                            .combinedClickable(
-                                                onClick = { onLaunchApp(app) },
-                                                onLongClick = {
-                                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                                    onAppLongPress(app)
-                                                }
+                                for (slotIdx in 0 until 4) {
+                                    val app = recentEntries.getOrNull(slotIdx)
+                                    if (app != null) {
+                                        Column(
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .clip(RoundedCornerShape(6.dp))
+                                                .background(pal.cobalt.copy(alpha = 0.78f))
+                                                .border(1.dp, Color.White.copy(alpha = 0.35f), RoundedCornerShape(6.dp))
+                                                .combinedClickable(
+                                                    onClick = { onLaunchApp(app) },
+                                                    onLongClick = {
+                                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                        onAppLongPress(app)
+                                                    }
+                                                )
+                                                .padding(vertical = 6.dp, horizontal = 4.dp)
+                                        ) {
+                                            Slid3AppIcon(
+                                                bitmap = iconCache[app.packageName],
+                                                fallbackLetter = app.label,
+                                                iconStyle = state.iconStyle,
+                                                size = 26.dp
                                             )
-                                            .padding(vertical = 6.dp, horizontal = 4.dp)
-                                    ) {
-                                        Slid3AppIcon(
-                                            bitmap = iconCache[app.packageName],
-                                            fallbackLetter = app.label,
-                                            iconStyle = state.iconStyle,
-                                            size = 26.dp
-                                        )
-                                        Spacer(modifier = Modifier.height(3.dp))
-                                        Text(
-                                            text = app.label,
-                                            color = Color.White,
-                                            fontFamily = pal.displayFont,
-                                            fontWeight = FontWeight.Bold,
-                                            fontStyle = FontStyle.Italic,
-                                            fontSize = 9.5.sp,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
+                                            Spacer(modifier = Modifier.height(3.dp))
+                                            Text(
+                                                text = app.label,
+                                                color = Color.White,
+                                                fontFamily = pal.displayFont,
+                                                fontWeight = FontWeight.Bold,
+                                                fontStyle = FontStyle.Italic,
+                                                fontSize = 9.5.sp,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    } else {
+                                        Spacer(modifier = Modifier.weight(1f))
                                     }
                                 }
                             }
@@ -827,14 +832,14 @@ fun AllAppsScreen(
             // Single unified awaitEachGesture pointerInput (no tap/drag conflict)
             // ============================================================
             if (isListMode && availableLetters.isNotEmpty()) {
-                val railAlign = if (state.leftHanded) Alignment.BottomStart else Alignment.BottomEnd
+                val railAlign = if (state.leftHanded) Alignment.CenterStart else Alignment.CenterEnd
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
                         .align(railAlign)
-                        .fillMaxHeight(0.76f)
-                        .width(30.dp)
-                        .padding(vertical = 8.dp)
+                        .fillMaxHeight(0.95f)
+                        .width(28.dp)
+                        .padding(vertical = 4.dp)
                         .onSizeChanged { gliderHeightPx = it.height.coerceAtLeast(1) }
                         .pointerInput(availableLetters, letterToIndex) {
                             awaitEachGesture {
@@ -858,24 +863,25 @@ fun AllAppsScreen(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         modifier = Modifier
                             .fillMaxHeight()
-                            .width(22.dp)
-                            .clip(RoundedCornerShape(11.dp))
+                            .width(20.dp)
+                            .clip(RoundedCornerShape(10.dp))
                             .background(pal.navyDeep.copy(alpha = if (gliderActive) 0.94f else 0.56f))
                             .border(
                                 width = 1.dp,
                                 color = if (gliderActive) pal.orange else Color.White.copy(alpha = 0.22f),
-                                shape = RoundedCornerShape(11.dp)
+                                shape = RoundedCornerShape(10.dp)
                             )
-                            .padding(vertical = 4.dp)
+                            .padding(vertical = 2.dp)
                     ) {
                         availableLetters.forEach { letter ->
                             val isCur = letter == activeLetter
                             Text(
                                 text = letter,
-                                color = if (isCur) pal.orange else Color.White.copy(alpha = if (gliderActive) 0.95f else 0.70f),
+                                color = if (isCur) pal.orange else Color.White.copy(alpha = if (gliderActive) 0.95f else 0.72f),
                                 fontFamily = pal.displayFont,
                                 fontWeight = if (isCur) FontWeight.Bold else FontWeight.SemiBold,
-                                fontSize = if (isCur) 12.sp else 9.sp
+                                fontSize = if (isCur) 10.sp else 8.sp,
+                                lineHeight = 9.sp
                             )
                         }
                     }

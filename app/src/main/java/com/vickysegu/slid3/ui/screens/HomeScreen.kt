@@ -164,21 +164,25 @@ fun HomeScreen(
     Box(modifier = modifier.fillMaxSize()) {
         Column(modifier = Modifier.fillMaxSize()) {
             // ============================================================
-            // 1 + 2. FULL-WIDTH HERO STAGE + OVERLAPPING 64dp 3-SLICE S-BAR
+            // 1. FULL-BLEED RADAR STAGE + INNER HERO CARD (1:1 HTML .brc-radar-stage)
             // ============================================================
-            Box(modifier = Modifier.fillMaxWidth()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(pal.navyDeep.copy(alpha = 0.65f))
+                    .statusBarsPadding()
+            ) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .statusBarsPadding()
-                        .padding(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 44.dp)
-                        .height(152.dp)
+                        .padding(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 10.dp)
+                        .height(142.dp)
                         .clip(RoundedCornerShape(16.dp))
                         .background(pal.navyDeep.copy(alpha = 0.88f))
-                        .border(1.5.dp, pal.accent2.copy(alpha = 0.55f), RoundedCornerShape(16.dp))
+                        .border(1.2.dp, Color.White.copy(alpha = 0.18f), RoundedCornerShape(16.dp))
                         .pointerInput(activeStageCards, safeStageIdx) {
-                            val horizThresholdPx = with(density) { 36.dp.toPx() }
-                            val downThresholdPx = with(density) { 64.dp.toPx() }
+                            val horizThresholdPx = with(density) { 34.dp.toPx() }
+                            val downThresholdPx = with(density) { 56.dp.toPx() }
                             awaitEachGesture {
                                 val down = awaitFirstDown(requireUnconsumed = false)
                                 var totalX = 0f
@@ -215,7 +219,7 @@ fun HomeScreen(
                             }
                         }
                 ) {
-                    // Subtle Y2K Grid
+                    // Subtle Y2K Grid (no corner brackets per prototype v6.9)
                     Canvas(modifier = Modifier.fillMaxSize()) {
                         drawStageGridAndCorners(
                             accent = pal.accent2.copy(alpha = 0.55f),
@@ -226,7 +230,7 @@ fun HomeScreen(
                     Column(
                         modifier = Modifier
                             .fillMaxSize()
-                            .padding(start = 13.dp, end = 13.dp, top = 9.dp, bottom = 14.dp)
+                            .padding(horizontal = 13.dp, vertical = 9.dp)
                     ) {
                         // Stage Card Top Bar: Time/Date/Weather (or Kicker) + Stage Dots inside top-right
                         Row(
@@ -275,7 +279,7 @@ fun HomeScreen(
                                 }
                             }
 
-                            // Stage Dots inside top-right of the Hero Stage card (accent2 active + glow)
+                            // Stage Dots inside top-right of the Hero Stage card (accent2 active)
                             Row(
                                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                                 verticalAlignment = Alignment.CenterVertically
@@ -296,7 +300,7 @@ fun HomeScreen(
 
                         Spacer(modifier = Modifier.height(6.dp))
 
-                        // Active Stage Card Body with 3D Flip Morph Animation
+                        // Active Stage Card Body with smooth morph animation
                         Box(
                             contentAlignment = Alignment.Center,
                             modifier = Modifier.fillMaxWidth().weight(1f)
@@ -373,14 +377,15 @@ fun HomeScreen(
                     }
                 }
 
-                // FLUSH 64dp 3-SLICE S-BAR overlapping Hero Stage bottom (-20dp overlap)
+                // ============================================================
+                // 2. FLUSH 64dp 3-SLICE S-BAR ("menu") SEAMLESSLY BELOW STAGE
+                // ============================================================
                 Slid3SwooshBar(
                     title = "menu",
                     presetId = state.presetId,
                     onOpenHub = onOpenNotifHub,
                     onOpenSearch = onOpenSearch,
-                    onOpenSettings = onOpenSettings,
-                    modifier = Modifier.align(Alignment.BottomCenter)
+                    onOpenSettings = onOpenSettings
                 )
             }
 
@@ -397,7 +402,7 @@ fun HomeScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 2.dp)
+                        .padding(horizontal = 14.dp, vertical = 4.dp)
                         .clip(RoundedCornerShape(10.dp))
                         .background(pal.orange.copy(alpha = 0.95f))
                         .border(1.dp, Color.White.copy(alpha = 0.35f), RoundedCornerShape(10.dp))
@@ -427,15 +432,66 @@ fun HomeScreen(
             }
 
             // ============================================================
-            // 3. FULL-HEIGHT HOME DIAL LIST (1:1 HTML)
+            // 3. FULL-HEIGHT HOME DIAL LIST WITH LIVE VERTICAL SCRUB (1:1 HTML)
             // ============================================================
+            val dialApps = remember(favoriteApps) { favoriteApps.take(7) }
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f)
                     .navigationBarsPadding()
+                    .pointerInput(dialApps) {
+                        // Conflict-free Home Dial Vertical Scrub (rows) vs Empty-Space Pull Down (Control Center)
+                        val rowHeightPx = with(density) { 57.dp.toPx() }
+                        val topPadPx = with(density) { 8.dp.toPx() }
+                        val downThresholdPx = with(density) { 56.dp.toPx() }
+                        val dialBottomPx = topPadPx + dialApps.size * rowHeightPx
+
+                        awaitEachGesture {
+                            val down = awaitFirstDown(requireUnconsumed = false)
+                            val startedInDial = dialApps.isNotEmpty() && down.position.y >= topPadPx && down.position.y <= dialBottomPx
+                            var totalX = 0f
+                            var totalY = 0f
+                            var prevPos = down.position
+                            var scrubbed = false
+                            var lastIdx = safeDialIdx
+
+                            while (true) {
+                                val event = awaitPointerEvent()
+                                val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                if (!change.pressed) break
+                                val dx = change.position.x - prevPos.x
+                                val dy = change.position.y - prevPos.y
+                                prevPos = change.position
+                                totalX += dx
+                                totalY += dy
+
+                                // Let horizontal gestures pass to MainActivity for All Apps / Hub Peek
+                                if (!scrubbed && abs(totalX) > 16f && abs(totalX) > abs(totalY) * 1.15f) {
+                                    break
+                                }
+                                if (startedInDial && abs(totalY) > 12f) {
+                                    scrubbed = true
+                                    change.consume()
+                                    val idx = ((change.position.y - topPadPx) / rowHeightPx)
+                                        .toInt()
+                                        .coerceIn(0, dialApps.lastIndex)
+                                    if (idx != lastIdx) {
+                                        lastIdx = idx
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        onActiveDialIdxChange(idx)
+                                    }
+                                } else if (!startedInDial && totalY > 12f && abs(totalY) > abs(totalX)) {
+                                    change.consume()
+                                }
+                            }
+                            if (!startedInDial && totalY > downThresholdPx && abs(totalY) > abs(totalX)) {
+                                onPullControlCenter()
+                            }
+                        }
+                    }
             ) {
-                if (favoriteApps.isEmpty()) {
+                if (dialApps.isEmpty()) {
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center,
@@ -467,19 +523,20 @@ fun HomeScreen(
                         }
                     }
                 } else {
-                    LazyColumn(
+                    Column(
                         verticalArrangement = Arrangement.spacedBy(7.dp),
-                        contentPadding = PaddingValues(top = 6.dp, bottom = 18.dp),
-                        modifier = Modifier.fillMaxSize()
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 8.dp, bottom = 14.dp)
                     ) {
-                        itemsIndexed(favoriteApps, key = { _, app -> app.packageName }) { idx, app ->
+                        dialApps.forEachIndexed { idx, app ->
                             val isActive = idx == safeDialIdx
                             val dist = abs(idx - safeDialIdx)
                             val waveShiftDp by animateDpAsState(
                                 targetValue = when {
-                                    isActive -> 10.dp
-                                    dist == 1 -> 20.dp
-                                    else -> 16.dp
+                                    isActive -> 12.dp
+                                    dist == 1 -> 22.dp
+                                    else -> 18.dp
                                 },
                                 animationSpec = spring(stiffness = 460f, dampingRatio = 0.82f),
                                 label = "waveShift"
@@ -488,21 +545,14 @@ fun HomeScreen(
                             val latestNotif = remember(notifications, app.packageName) {
                                 notifications.firstOrNull { it.packageName == app.packageName }
                             }
-                            val rowShape = if (state.presetId == "minimal") {
-                                if (state.leftHanded) {
-                                    RoundedCornerShape(topEnd = 999.dp, bottomEnd = 999.dp)
-                                } else {
-                                    RoundedCornerShape(topStart = 999.dp, bottomStart = 999.dp)
-                                }
+                            // 1:1 HTML .brc-navi-row pill shape flush to right (or left in left-handed mode)
+                            val rowShape = if (state.leftHanded) {
+                                RoundedCornerShape(topEnd = 999.dp, bottomEnd = 999.dp)
                             } else {
-                                slid3SlantedShape(
-                                    skewPx = 12f,
-                                    flushLeft = state.leftHanded,
-                                    flushRight = !state.leftHanded
-                                )
+                                RoundedCornerShape(topStart = 999.dp, bottomStart = 999.dp)
                             }
                             val activeBrush = Brush.horizontalGradient(
-                                colors = listOf(pal.cobalt.copy(alpha = 0.94f), pal.surfaceCard.copy(alpha = 0.95f))
+                                colors = listOf(pal.cobalt.copy(alpha = 0.94f), pal.surfaceCard.copy(alpha = 0.94f))
                             )
 
                             Box(
@@ -518,7 +568,7 @@ fun HomeScreen(
                                         if (isActive) {
                                             Modifier
                                                 .background(activeBrush)
-                                                .border(1.2.dp, pal.accent2.copy(alpha = 0.78f), rowShape)
+                                                .border(1.dp, Color.White.copy(alpha = 0.28f), rowShape)
                                         } else {
                                             Modifier.background(Color.Transparent)
                                         }
@@ -537,7 +587,7 @@ fun HomeScreen(
                                         }
                                     )
                             ) {
-                                // Aqua top-half sheen + 4dp accent2 left bar on active row
+                                // Aqua top-half sheen on active pill (1:1 HTML)
                                 if (isActive) {
                                     Box(
                                         modifier = Modifier
@@ -549,13 +599,6 @@ fun HomeScreen(
                                                     listOf(Color.White.copy(alpha = 0.18f), Color.White.copy(alpha = 0.02f))
                                                 )
                                             )
-                                    )
-                                    Box(
-                                        modifier = Modifier
-                                            .align(if (state.leftHanded) Alignment.CenterEnd else Alignment.CenterStart)
-                                            .fillMaxHeight()
-                                            .width(4.dp)
-                                            .background(pal.accent2)
                                     )
                                 }
 
