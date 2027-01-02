@@ -1,12 +1,18 @@
 package com.vickysegu.slid3
 
 import android.annotation.SuppressLint
+import android.app.Activity
+import android.app.ActivityOptions
+import android.appwidget.AppWidgetHost
+import android.appwidget.AppWidgetHostView
+import android.appwidget.AppWidgetManager
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.graphics.BitmapFactory
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.widget.Toast
@@ -50,6 +56,8 @@ import com.vickysegu.slid3.audio.Slid3SfxEngine
 import com.vickysegu.slid3.data.AppRepository
 import com.vickysegu.slid3.data.IconPackManager
 import com.vickysegu.slid3.data.LauncherPreferences
+import com.vickysegu.slid3.data.MediaControlManager
+import com.vickysegu.slid3.data.WeatherRepository
 import com.vickysegu.slid3.model.*
 import com.vickysegu.slid3.service.Slid3NotificationListenerService
 import com.vickysegu.slid3.ui.components.Slid3StripedBackdrop
@@ -57,24 +65,40 @@ import com.vickysegu.slid3.ui.screens.AllAppsScreen
 import com.vickysegu.slid3.ui.screens.HomeScreen
 import com.vickysegu.slid3.ui.screens.NotifHubScreen
 import com.vickysegu.slid3.ui.screens.SettingsModal
-import com.vickysegu.slid3.ui.theme.Slid3LauncherTheme
 import com.vickysegu.slid3.ui.theme.LocalSlid3Palette
+import com.vickysegu.slid3.ui.theme.Slid3LauncherTheme
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.abs
 
 class MainActivity : ComponentActivity() {
     private lateinit var sfx: Slid3SfxEngine
-    private var backHandlerRef: (() -> Unit)? = null
+    private lateinit var appWidgetManager: AppWidgetManager
+    private lateinit var appWidgetHost: AppWidgetHost
+
+    override fun onStart() {
+        super.onStart()
+        runCatching { appWidgetHost.startListening() }
+    }
+
+    override fun onStop() {
+        super.onStop()
+        runCatching { appWidgetHost.stopListening() }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         sfx = Slid3SfxEngine(this)
+        appWidgetManager = AppWidgetManager.getInstance(this)
+        appWidgetHost = AppWidgetHost(this, APPWIDGET_HOST_ID)
+
         val prefs = LauncherPreferences(this)
         val iconPackManager = IconPackManager(this)
         val appRepo = AppRepository(this, iconPackManager)
+        val mediaCtrl = MediaControlManager(this)
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
@@ -95,19 +119,52 @@ class MainActivity : ComponentActivity() {
             var allApps by remember { mutableStateOf<List<AppEntry>>(emptyList()) }
             var installedPacks by remember { mutableStateOf<List<IconPackInfo>>(emptyList()) }
             var wallpaperBmp by remember { mutableStateOf<ImageBitmap?>(null) }
+            var weatherInfo by remember { mutableStateOf(WeatherInfo()) }
+            var mediaState by remember { mutableStateOf(MediaTrackState()) }
+            var notifListenerEnabled by remember { mutableStateOf(isNotifListenerEnabled(ctx)) }
+            var customWidgetView by remember { mutableStateOf<AppWidgetHostView?>(null) }
+            var pendingWidgetId by remember { mutableIntStateOf(-1) }
 
-            // Auto-pause ambient animations on ON_PAUSE for battery efficiency
+            // Auto-pause ambient animations & refresh Notification permission on ON_RESUME
             var animationsActive by remember { mutableStateOf(true) }
             val lifecycleOwner = LocalLifecycleOwner.current
             DisposableEffect(lifecycleOwner) {
                 val obs = LifecycleEventObserver { _, ev ->
-                    if (ev == Lifecycle.Event.ON_RESUME) animationsActive = true
-                    else if (ev == Lifecycle.Event.ON_PAUSE) animationsActive = false
+                    if (ev == Lifecycle.Event.ON_RESUME) {
+                        animationsActive = true
+                        notifListenerEnabled = isNotifListenerEnabled(ctx)
+                        mediaState = mediaCtrl.readCurrentTrack()
+                    } else if (ev == Lifecycle.Event.ON_PAUSE) {
+                        animationsActive = false
+                    }
                 }
                 lifecycleOwner.lifecycle.addObserver(obs)
                 onDispose { lifecycleOwner.lifecycle.removeObserver(obs) }
             }
 
+            // Rebuild real Android AppWidgetHostView whenever customWidgetId changes
+            LaunchedEffect(state.customWidgetId) {
+                customWidgetView = if (state.customWidgetId >= 0) {
+                    runCatching {
+                        val info = appWidgetManager.getAppWidgetInfo(state.customWidgetId)
+                        if (info != null) {
+                            appWidgetHost.createView(ctx, state.customWidgetId, info).apply {
+                                setAppWidget(state.customWidgetId, info)
+                            }
+                        } else null
+                    }.getOrNull()
+                } else null
+            }
+
+            // Poll active media session every 2s while Home is visible
+            LaunchedEffect(animationsActive, currentScreen) {
+                while (animationsActive && currentScreen == LauncherScreen.HOME) {
+                    mediaState = mediaCtrl.readCurrentTrack()
+                    delay(2000L)
+                }
+            }
+
+            // Fetch live Open-Meteo weather on start
             LaunchedEffect(Unit) {
                 backHandlerRef = {
                     when {
@@ -117,6 +174,7 @@ class MainActivity : ComponentActivity() {
                     }
                 }
                 installedPacks = withContext(Dispatchers.IO) { iconPackManager.discoverInstalledPacks() }
+                weatherInfo = WeatherRepository.fetchCurrentWeather()
             }
 
             LaunchedEffect(state.categoryOverrides, state.iconPackPackage) {
@@ -124,7 +182,7 @@ class MainActivity : ComponentActivity() {
                 allApps = appRepo.loadInstalledApps(state.categoryOverrides)
             }
 
-            // Downsampled wallpaper loader (memory-safe inSampleSize)
+            // Downsampled wallpaper loader
             LaunchedEffect(state.wallpaperUri) {
                 wallpaperBmp = if (state.wallpaperUri.isBlank()) null else withContext(Dispatchers.IO) {
                     runCatching {
@@ -135,11 +193,75 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
+            // Custom Android Widget Configuration & Picker Launchers
+            val configureWidgetLauncher = rememberLauncherForActivityResult(
+                ActivityResultContracts.StartActivityForResult()
+            ) { result ->
+                val wid = result.data?.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, pendingWidgetId) ?: pendingWidgetId
+                if (result.resultCode == Activity.RESULT_OK && wid >= 0) {
+                    if (state.customWidgetId >= 0 && state.customWidgetId != wid) {
+                        runCatching { appWidgetHost.deleteAppWidgetId(state.customWidgetId) }
+                    }
+                    scope.launch { prefs.save(state.copy(customWidgetId = wid)) }
+                    Toast.makeText(ctx, "Custom Widget berhasil dipasang!", Toast.LENGTH_SHORT).show()
+                } else if (wid >= 0) {
+                    runCatching { appWidgetHost.deleteAppWidgetId(wid) }
+                }
+                pendingWidgetId = -1
+            }
+
+            val pickWidgetLauncher = rememberLauncherForActivityResult(
+                ActivityResultContracts.StartActivityForResult()
+            ) { result ->
+                val wid = result.data?.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, pendingWidgetId) ?: pendingWidgetId
+                if (result.resultCode == Activity.RESULT_OK && wid >= 0) {
+                    val info = appWidgetManager.getAppWidgetInfo(wid)
+                    if (info?.configure != null) {
+                        val cfgIntent = Intent(AppWidgetManager.ACTION_APPWIDGET_CONFIGURE).apply {
+                            component = info.configure
+                            putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, wid)
+                        }
+                        runCatching { configureWidgetLauncher.launch(cfgIntent) }.onFailure {
+                            scope.launch { prefs.save(state.copy(customWidgetId = wid)) }
+                        }
+                    } else {
+                        if (state.customWidgetId >= 0 && state.customWidgetId != wid) {
+                            runCatching { appWidgetHost.deleteAppWidgetId(state.customWidgetId) }
+                        }
+                        scope.launch { prefs.save(state.copy(customWidgetId = wid)) }
+                        Toast.makeText(ctx, "Custom Widget berhasil dipasang!", Toast.LENGTH_SHORT).show()
+                        pendingWidgetId = -1
+                    }
+                } else {
+                    if (wid >= 0) runCatching { appWidgetHost.deleteAppWidgetId(wid) }
+                    pendingWidgetId = -1
+                }
+            }
+
+            fun startPickCustomWidget() {
+                runCatching {
+                    val newId = appWidgetHost.allocateAppWidgetId()
+                    pendingWidgetId = newId
+                    val pickIntent = Intent(AppWidgetManager.ACTION_APPWIDGET_PICK).apply {
+                        putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, newId)
+                    }
+                    pickWidgetLauncher.launch(pickIntent)
+                }.onFailure {
+                    Toast.makeText(ctx, "Picker widget tidak tersedia di perangkat ini", Toast.LENGTH_SHORT).show()
+                }
+            }
+
+            fun removeCustomWidget() {
+                if (state.customWidgetId >= 0) {
+                    runCatching { appWidgetHost.deleteAppWidgetId(state.customWidgetId) }
+                    scope.launch { prefs.save(state.copy(customWidgetId = -1)) }
+                }
+            }
+
             val wallpaperPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
                 if (uri != null) {
                     runCatching { ctx.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
                     scope.launch {
-                        // Extract Auto-Palette using androidx.palette
                         val extracted = withContext(Dispatchers.IO) {
                             runCatching {
                                 val opts = BitmapFactory.Options().apply { inSampleSize = 4 }
@@ -165,17 +287,40 @@ class MainActivity : ComponentActivity() {
                 sfx.confirm(state.soundOn)
                 val launchIntent = ctx.packageManager.getLaunchIntentForPackage(app.packageName)
                 if (launchIntent != null) {
+                    launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                     ctx.startActivity(launchIntent)
                     val updatedRecents = (listOf(app.packageName) + state.recentApps.filterNot { it == app.packageName }).take(8)
                     scope.launch { prefs.save(state.copy(recentApps = updatedRecents)) }
                 }
             }
 
+            // Fixed for Android 14/15 (targetSdk = 35) Background Activity Launch + reliable fallback
             fun openNotifItem(item: NotifItem) {
                 sfx.confirm(state.soundOn)
-                val sent = runCatching { item.contentIntent?.send(); true }.getOrDefault(false)
-                if (!sent) {
-                    ctx.packageManager.getLaunchIntentForPackage(item.packageName)?.let { ctx.startActivity(it) }
+                val pi = item.contentIntent
+                var opened = false
+                if (pi != null) {
+                    opened = runCatching {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                            val opts = ActivityOptions.makeBasic()
+                                .setPendingIntentBackgroundActivityStartMode(
+                                    ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED
+                                )
+                            pi.send(ctx, 0, null, null, null, null, opts.toBundle())
+                        } else {
+                            pi.send()
+                        }
+                        true
+                    }.getOrDefault(false)
+                }
+                if (!opened) {
+                    val fallback = ctx.packageManager.getLaunchIntentForPackage(item.packageName)
+                    if (fallback != null) {
+                        fallback.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        runCatching { ctx.startActivity(fallback) }
+                    } else {
+                        Toast.makeText(ctx, "Tidak bisa membuka ${item.appName}", Toast.LENGTH_SHORT).show()
+                    }
                 }
             }
 
@@ -184,7 +329,6 @@ class MainActivity : ComponentActivity() {
                 val density = LocalDensity.current
                 val screenWidthPx = with(density) { LocalConfiguration.current.screenWidthDp.dp.toPx() }
 
-                // Gesture state for Anchored Home + Blade Kanan + Classic Hub Peek & Axis-Locked Vertical Scrub
                 var dragDx by remember { mutableFloatStateOf(0f) }
                 var dragDy by remember { mutableFloatStateOf(0f) }
                 var peekScrubLocked by remember { mutableStateOf(false) }
@@ -274,7 +418,7 @@ class MainActivity : ComponentActivity() {
                             )
                         }
                 ) {
-                    // 1) Persistent Background (Stripes + Optional Custom Wallpaper)
+                    // 1) Persistent Background (Grid + Optional Custom Wallpaper)
                     Slid3StripedBackdrop()
                     if (wallpaperBmp != null) {
                         Image(
@@ -286,7 +430,7 @@ class MainActivity : ComponentActivity() {
                         Box(modifier = Modifier.fillMaxSize().background(Color.Black.copy(alpha = state.wallpaperDim)))
                     }
 
-                    // 2) Anchored Home Screen (never slides away like paper!)
+                    // 2) Anchored Home Screen
                     val homeScale = when {
                         currentScreen == LauncherScreen.HOME && dragDx < -20f -> (1f - (abs(dragDx) / screenWidthPx).coerceIn(0f, 1f) * 0.045f)
                         currentScreen == LauncherScreen.HOME && (dragDx > 20f || peekScrubLocked) -> 0.965f
@@ -305,10 +449,15 @@ class MainActivity : ComponentActivity() {
                                 state = state,
                                 favoriteApps = favoriteApps,
                                 notifs = visibleNotifs,
+                                weather = weatherInfo,
+                                mediaState = mediaState,
+                                notifListenerEnabled = notifListenerEnabled,
+                                customWidgetView = customWidgetView,
                                 iconLoader = { appRepo.loadAppIcon(it) },
                                 animationsActive = animationsActive && currentScreen == LauncherScreen.HOME,
                                 onCycleStageWidget = { delta ->
-                                    val next = (state.stageWidgetIndex + delta + 4) % 4
+                                    val count = state.stageWidgets.size.coerceAtLeast(1)
+                                    val next = ((state.stageWidgetIndex + delta) % count + count) % count
                                     sfx.tick(state.soundOn)
                                     scope.launch { prefs.save(state.copy(stageWidgetIndex = next)) }
                                 },
@@ -316,12 +465,63 @@ class MainActivity : ComponentActivity() {
                                 onOpenSearch = { sfx.confirm(state.soundOn); searchOpen = true; currentScreen = LauncherScreen.ALL_APPS },
                                 onLaunchApp = ::launchApp,
                                 onLongPressApp = { sfx.haptic(12L); longPressedApp = it },
+                                onOpenNotif = ::openNotifItem,
+                                onOpenNotifListenerSettings = {
+                                    runCatching { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
+                                },
+                                onRefreshWeather = {
+                                    sfx.tick(state.soundOn)
+                                    scope.launch {
+                                        val fresh = WeatherRepository.fetchCurrentWeather()
+                                        weatherInfo = fresh
+                                        val status = if (fresh.isLive) {
+                                            "${fresh.icon} ${fresh.tempC}°C · ${fresh.condition} (${fresh.humidity}%)"
+                                        } else {
+                                            "Cuaca offline · ${fresh.tempC}°C"
+                                        }
+                                        Toast.makeText(ctx, status, Toast.LENGTH_SHORT).show()
+                                    }
+                                },
+                                onMediaPlayPause = {
+                                    sfx.tick(state.soundOn)
+                                    mediaCtrl.togglePlayPause()
+                                    scope.launch {
+                                        delay(280L)
+                                        mediaState = mediaCtrl.readCurrentTrack()
+                                    }
+                                },
+                                onMediaNext = {
+                                    sfx.tick(state.soundOn)
+                                    mediaCtrl.nextTrack()
+                                    scope.launch {
+                                        delay(320L)
+                                        mediaState = mediaCtrl.readCurrentTrack()
+                                    }
+                                },
+                                onMediaPrev = {
+                                    sfx.tick(state.soundOn)
+                                    mediaCtrl.prevTrack()
+                                    scope.launch {
+                                        delay(320L)
+                                        mediaState = mediaCtrl.readCurrentTrack()
+                                    }
+                                },
+                                onUpdateQuickNote = { newNote ->
+                                    sfx.confirm(state.soundOn)
+                                    scope.launch { prefs.save(state.copy(quickNote = newNote)) }
+                                },
+                                onUpdateTimerDefault = { newSec ->
+                                    sfx.confirm(state.soundOn)
+                                    scope.launch { prefs.save(state.copy(timerDefaultSec = newSec)) }
+                                },
+                                onPickCustomWidget = ::startPickCustomWidget,
+                                onRemoveCustomWidget = ::removeCustomWidget,
                                 onScrubTick = { sfx.tick(state.soundOn) }
                             )
                         }
                     }
 
-                    // 3) Blade Kanan  -  All Apps (opaque solid surface over anchored Home!)
+                    // 3) Blade Kanan - All Apps
                     val showingAllApps = currentScreen == LauncherScreen.ALL_APPS || (currentScreen == LauncherScreen.HOME && dragDx < -24f)
                     if (showingAllApps) {
                         val offsetX = when {
@@ -377,6 +577,7 @@ class MainActivity : ComponentActivity() {
                             NotifHubScreen(
                                 state = state,
                                 notifs = liveNotifs,
+                                notifListenerEnabled = notifListenerEnabled,
                                 onOpenNotif = ::openNotifItem,
                                 onDismissNotif = { Slid3NotificationListenerService.dismiss(it.key); sfx.back(state.soundOn) },
                                 onSendQuickReply = { item, msg ->
@@ -386,12 +587,15 @@ class MainActivity : ComponentActivity() {
                                     }
                                 },
                                 onClearAll = { Slid3NotificationListenerService.clearAll(); sfx.back(state.soundOn) },
+                                onOpenNotifListenerSettings = {
+                                    runCatching { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
+                                },
                                 onOpenSettings = { sfx.confirm(state.soundOn); settingsOpen = true }
                             )
                         }
                     }
 
-                    // 5) Classic Strip-Free Hub Peek + Axis-Locked Vertical Scrub (Home -> Drag Right)
+                    // 5) Classic Hub Peek + Axis-Locked Vertical Scrub
                     if (currentScreen == LauncherScreen.HOME && (dragDx > 24f || peekScrubLocked)) {
                         val progress = if (peekScrubLocked) 1f else (dragDx / 240f).coerceIn(0f, 1f)
                         val isCommit = !peekScrubLocked && dragDx >= 240f
@@ -452,7 +656,7 @@ class MainActivity : ComponentActivity() {
                         }
                     }
 
-                    // 6) Long-Press App Context Modal (Pin Home 1-6, Hide App, Change Category, App Info)
+                    // 6) Long-Press App Context Modal
                     longPressedApp?.let { app ->
                         val isFav = app.packageName in state.favorites
                         val isHidden = app.packageName in state.hiddenApps
@@ -503,6 +707,8 @@ class MainActivity : ComponentActivity() {
                             onUpdateState = { next -> scope.launch { prefs.save(next) } },
                             onPickWallpaper = { wallpaperPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
                             onClearWallpaper = { scope.launch { prefs.save(state.copy(wallpaperUri = "")) } },
+                            onPickCustomWidget = ::startPickCustomWidget,
+                            onRemoveCustomWidget = ::removeCustomWidget,
                             onOpenHomeRoleSettings = { runCatching { startActivity(Intent(Settings.ACTION_HOME_SETTINGS)) } },
                             onOpenNotifListenerSettings = { runCatching { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) } },
                             onOpenControlCenter = { settingsOpen = false; expandSystemControlCenter(ctx) },
@@ -531,7 +737,16 @@ class MainActivity : ComponentActivity() {
         sfx.release()
     }
 
+    companion object {
+        private const val APPWIDGET_HOST_ID = 0x534C4944
+        private var backHandlerRef: (() -> Unit)? = null
+    }
 }
+
+private fun isNotifListenerEnabled(context: Context): Boolean = runCatching {
+    val flat = Settings.Secure.getString(context.contentResolver, "enabled_notification_listeners") ?: ""
+    flat.contains(context.packageName)
+}.getOrDefault(false)
 
 @Composable
 private fun ModalActionBtn(label: String, bg: Color, onClick: () -> Unit) {

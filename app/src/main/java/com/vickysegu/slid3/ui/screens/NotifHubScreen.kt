@@ -40,10 +40,12 @@ import com.vickysegu.slid3.ui.theme.LocalSlid3Palette
 fun NotifHubScreen(
     state: LauncherStateData,
     notifs: List<NotifItem>,
+    notifListenerEnabled: Boolean,
     onOpenNotif: (NotifItem) -> Unit,
     onDismissNotif: (NotifItem) -> Unit,
     onSendQuickReply: (NotifItem, String) -> Unit,
     onClearAll: () -> Unit,
+    onOpenNotifListenerSettings: () -> Unit,
     onOpenSettings: () -> Unit
 ) {
     val pal = LocalSlid3Palette.current
@@ -71,36 +73,94 @@ fun NotifHubScreen(
             onTitleClick = { activeFilter = "ALL" }
         )
 
+        if (!notifListenerEnabled) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(pal.orange.copy(alpha = 0.22f))
+                    .border(1.dp, pal.orange)
+                    .padding(horizontal = 14.dp, vertical = 10.dp)
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "AKSES NOTIFIKASI BELUM AKTIF",
+                        color = Color.White,
+                        fontFamily = pal.displayFont,
+                        fontWeight = FontWeight.Black,
+                        fontSize = 11.sp
+                    )
+                    Text(
+                        text = "Izinkan SLID3 membaca notifikasi & kontrol media",
+                        color = Color.White.copy(alpha = 0.82f),
+                        fontSize = 10.sp
+                    )
+                }
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = "IZINKAN ↗",
+                    color = Color.White,
+                    fontFamily = pal.displayFont,
+                    fontWeight = FontWeight.Black,
+                    fontSize = 10.5.sp,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(pal.orange)
+                        .clickable(onClick = onOpenNotifListenerSettings)
+                        .padding(horizontal = 10.dp, vertical = 6.dp)
+                )
+            }
+        }
+
         if (filtered.isEmpty()) {
             Box(contentAlignment = Alignment.Center, modifier = Modifier.weight(1f).fillMaxWidth().padding(24.dp)) {
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                     modifier = Modifier
-                        .background(pal.navyDeep, RoundedCornerShape(6.dp))
-                        .border(1.5.dp, Color.White.copy(alpha = 0.5f), RoundedCornerShape(6.dp))
+                        .background(pal.navyDeep, RoundedCornerShape(8.dp))
+                        .border(1.5.dp, pal.accent2.copy(alpha = 0.5f), RoundedCornerShape(8.dp))
                         .padding(24.dp)
                 ) {
                     Text(
                         text = "ALL CLEAR // NO SIGNAL",
-                        color = pal.cyan,
+                        color = pal.accent2,
                         fontFamily = pal.displayFont,
                         fontWeight = FontWeight.Black,
                         fontStyle = FontStyle.Italic,
                         fontSize = 14.sp,
                         letterSpacing = 1.6.sp
                     )
-                    Slid3MicroBarcode()
+                    Slid3MicroBarcode(color = pal.accent2.copy(alpha = 0.8f))
                     Text(
-                        text = "Semua kanal notifikasi bersih. Aktifkan Akses Notifikasi di Pengaturan → Sistem jika belum terhubung.",
-                        color = Color.White.copy(alpha = 0.78f),
+                        text = if (notifListenerEnabled) {
+                            "Semua kanal notifikasi bersih. Notifikasi baru akan muncul otomatis di sini."
+                        } else {
+                            "Aktifkan Akses Notifikasi agar semua pesan masuk, balas cepat, dan judul lagu tampil otomatis."
+                        },
+                        color = Color.White.copy(alpha = 0.80f),
                         fontSize = 11.5.sp,
                         textAlign = TextAlign.Center
                     )
+                    if (!notifListenerEnabled) {
+                        Text(
+                            text = "BUKA PENGATURAN AKSES NOTIFIKASI ↗",
+                            color = pal.ink,
+                            fontFamily = pal.displayFont,
+                            fontWeight = FontWeight.Black,
+                            fontSize = 11.sp,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(pal.accent2)
+                                .clickable(onClick = onOpenNotifListenerSettings)
+                                .padding(horizontal = 12.dp, vertical = 8.dp)
+                        )
+                    }
                 }
             }
         } else {
-            // FLUSH-LEFT MIRRORED SLID3 CARDS (anchors flush to LEFT edge matching Hub direction!)
+            // FLUSH-LEFT TWO-TONE SLID3 CARDS
             LazyColumn(
                 contentPadding = PaddingValues(top = 12.dp, bottom = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -119,7 +179,7 @@ fun NotifHubScreen(
                                 .fillMaxWidth()
                                 .clip(cardShape)
                                 .background(if (isActive) pal.orange else pal.cobalt)
-                                .border(1.5.dp, if (isActive) Color.White else Color.White.copy(alpha = 0.35f), cardShape)
+                                .border(1.5.dp, if (isActive) pal.accent2 else Color.White.copy(alpha = 0.35f), cardShape)
                                 .clickable {
                                     activeIdx = idx
                                     onOpenNotif(item)
@@ -201,7 +261,7 @@ fun NotifHubScreen(
                                     .fillMaxWidth()
                                     .padding(top = 4.dp, start = 10.dp)
                                     .background(pal.navyDeep, RoundedCornerShape(6.dp))
-                                    .border(1.dp, pal.cyan, RoundedCornerShape(6.dp))
+                                    .border(1.dp, pal.accent2, RoundedCornerShape(6.dp))
                                     .padding(horizontal = 10.dp, vertical = 6.dp)
                             ) {
                                 BasicTextField(

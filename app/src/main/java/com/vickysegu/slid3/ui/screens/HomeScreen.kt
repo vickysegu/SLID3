@@ -1,8 +1,11 @@
 package com.vickysegu.slid3.ui.screens
 
+import android.appwidget.AppWidgetHostView
+import android.view.ViewGroup
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -14,6 +17,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -24,21 +28,26 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
 import com.vickysegu.slid3.model.AppEntry
 import com.vickysegu.slid3.model.LauncherStateData
+import com.vickysegu.slid3.model.MediaTrackState
 import com.vickysegu.slid3.model.NotifItem
+import com.vickysegu.slid3.model.WeatherInfo
 import com.vickysegu.slid3.ui.components.Slid3AppIcon
-import com.vickysegu.slid3.ui.components.Slid3HudCorners
 import com.vickysegu.slid3.ui.components.Slid3SwooshBar
 import com.vickysegu.slid3.ui.theme.LocalSlid3Palette
 import kotlinx.coroutines.delay
@@ -52,6 +61,10 @@ fun HomeScreen(
     state: LauncherStateData,
     favoriteApps: List<AppEntry>,
     notifs: List<NotifItem>,
+    weather: WeatherInfo,
+    mediaState: MediaTrackState,
+    notifListenerEnabled: Boolean,
+    customWidgetView: AppWidgetHostView?,
     iconLoader: suspend (AppEntry) -> ImageBitmap?,
     animationsActive: Boolean,
     onCycleStageWidget: (Int) -> Unit,
@@ -59,10 +72,28 @@ fun HomeScreen(
     onOpenSearch: () -> Unit,
     onLaunchApp: (AppEntry) -> Unit,
     onLongPressApp: (AppEntry) -> Unit,
+    onOpenNotif: (NotifItem) -> Unit,
+    onOpenNotifListenerSettings: () -> Unit,
+    onRefreshWeather: () -> Unit,
+    onMediaPlayPause: () -> Unit,
+    onMediaNext: () -> Unit,
+    onMediaPrev: () -> Unit,
+    onUpdateQuickNote: (String) -> Unit,
+    onUpdateTimerDefault: (Int) -> Unit,
+    onPickCustomWidget: () -> Unit,
+    onRemoveCustomWidget: () -> Unit,
     onScrubTick: () -> Unit = {}
 ) {
     val pal = LocalSlid3Palette.current
     val haptic = LocalHapticFeedback.current
+
+    // Active Stage Widget list (respects Settings toggles, always at least 1 card)
+    val enabledWidgets = remember(state.stageWidgets) {
+        state.stageWidgets.ifEmpty { listOf("music", "clock", "timer", "notif", "note", "widget") }
+    }
+    val stageCount = enabledWidgets.size
+    val stageIndex = ((state.stageWidgetIndex % stageCount) + stageCount) % stageCount
+    val currentCardId = enabledWidgets[stageIndex]
 
     // Live auto-updating clock & date
     var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -83,21 +114,32 @@ fun HomeScreen(
     val safeFavIdx = if (favoriteApps.isEmpty()) 0 else activeFavIdx.coerceIn(0, favoriteApps.lastIndex)
     val activeApp = favoriteApps.getOrNull(safeFavIdx)
 
-    // Load active app icon for the 3D Hero Stage Emblem
     var activeAppIcon by remember(activeApp?.packageName, state.iconPackPackage) { mutableStateOf<ImageBitmap?>(null) }
     LaunchedEffect(activeApp?.packageName, state.iconPackPackage) {
         activeAppIcon = if (activeApp != null) iconLoader(activeApp) else null
     }
 
-    // Live Cyber-Timer state (Card 1)
-    var timerSec by remember { mutableIntStateOf(300) }
-    var timerTotal by remember { mutableIntStateOf(300) }
+    // Configurable Cyber-Timer state
+    var timerSec by remember(state.timerDefaultSec) { mutableIntStateOf(state.timerDefaultSec) }
+    var timerTotal by remember(state.timerDefaultSec) { mutableIntStateOf(state.timerDefaultSec) }
     var timerRunning by remember { mutableStateOf(false) }
+    var showTimerDialog by remember { mutableStateOf(false) }
+    var editTimerMin by remember { mutableIntStateOf(state.timerDefaultSec / 60) }
+    var editTimerSec by remember { mutableIntStateOf(state.timerDefaultSec % 60) }
+
+    // Editable Quick Note modal state
+    var showNoteDialog by remember { mutableStateOf(false) }
+    var noteDraft by remember { mutableStateOf(state.quickNote) }
+
     LaunchedEffect(timerRunning) {
         while (timerRunning && timerSec > 0) {
             delay(1000L)
             timerSec = (timerSec - 1).coerceAtLeast(0)
-            if (timerSec == 0) timerRunning = false
+            if (timerSec == 0) {
+                timerRunning = false
+                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                onScrubTick()
+            }
         }
     }
 
@@ -105,254 +147,424 @@ fun HomeScreen(
     var flipTrigger by remember { mutableIntStateOf(0) }
     val flipAnim = remember { Animatable(0f) }
     LaunchedEffect(state.stageWidgetIndex, flipTrigger) {
-        flipAnim.snapTo(-14f)
+        flipAnim.snapTo(-12f)
         flipAnim.animateTo(
             targetValue = 0f,
-            animationSpec = spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessMediumLow)
+            animationSpec = spring(dampingRatio = 0.68f, stiffness = Spring.StiffnessMediumLow)
         )
     }
 
-    // Subtle 3D float animation for active app emblem in Hero Stage
-    val emblemFloatY = if (animationsActive) {
-        val inf = rememberInfiniteTransition(label = "emblemFloat")
-        inf.animateFloat(
-            initialValue = -3f,
-            targetValue = 3f,
-            animationSpec = infiniteRepeatable(tween(2200, easing = FastOutSlowInEasing), RepeatMode.Reverse),
-            label = "floatY"
-        ).value
-    } else 0f
+    // Ambient animations (auto-paused on ON_PAUSE)
+    val inf = rememberInfiniteTransition(label = "stageAmbient")
+    val discAngle by inf.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(tween(4200, easing = LinearEasing), RepeatMode.Restart),
+        label = "discSpin"
+    )
+    val emblemFloatY by inf.animateFloat(
+        initialValue = -3f,
+        targetValue = 3f,
+        animationSpec = infiniteRepeatable(tween(2200, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+        label = "floatY"
+    )
+    val eqPulse by inf.animateFloat(
+        initialValue = 0.25f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(520, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+        label = "eqPulse"
+    )
 
-    val stageIndex = ((state.stageWidgetIndex % 4) + 4) % 4
-    val cardRadius = pal.cornerRadiusDp.coerceIn(8f, 18f).dp
     val shadowOff = pal.hardShadowDp.coerceIn(0f, 6f).dp
 
-    Column(modifier = Modifier.fillMaxSize()) {
-        // ===== 1:1 SLID3 FULL-WIDTH HERO STAGE WITH HUD CORNERS & 3D FLIP =====
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .statusBarsPadding()
-                .padding(start = 14.dp, end = 14.dp, top = 10.dp, bottom = 6.dp)
-        ) {
-            // Hard-offset ink shadow layer
-            if (shadowOff > 0.dp) {
+    Box(modifier = Modifier.fillMaxSize()) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            // ===== 1:1 FULL-BLEED HERO STAGE + OVERLAPPING 3-SLICE S-BAR =====
+            Box(modifier = Modifier.fillMaxWidth()) {
+                // Full-bleed Hero Stage (zero side margin, zero border-radius, zero corner brackets)
                 Box(
                     modifier = Modifier
-                        .matchParentSize()
-                        .offset(x = shadowOff, y = shadowOff)
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(pal.ink)
-                )
-            }
-
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(148.dp)
-                    .graphicsLayer {
-                        rotationY = flipAnim.value
-                        cameraDistance = 14f * density
-                    }
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(pal.navyDeep.copy(alpha = 0.94f))
-                    .border(1.5.dp, pal.accent2.copy(alpha = 0.58f), RoundedCornerShape(16.dp))
-                    .pointerInput(stageIndex) {
-                        var totalDx = 0f
-                        detectHorizontalDragGestures(
-                            onDragStart = { totalDx = 0f },
-                            onHorizontalDrag = { _, dragAmount -> totalDx += dragAmount },
-                            onDragEnd = {
-                                if (totalDx < -36f) {
-                                    flipTrigger++
-                                    onCycleStageWidget(1)
-                                } else if (totalDx > 36f) {
-                                    flipTrigger++
-                                    onCycleStageWidget(-1)
-                                }
-                            }
+                        .fillMaxWidth()
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(pal.navyDeep, pal.navyBg.copy(alpha = 0.96f))
+                            )
                         )
-                    }
-            ) {
-                // Perspective floor grid inside Hero Stage
-                Canvas(modifier = Modifier.fillMaxSize()) {
-                    val gridColor = pal.cobalt.copy(alpha = 0.30f)
-                    val horizonY = size.height * 0.52f
-                    for (i in 0..4) {
-                        val y = horizonY + (size.height - horizonY) * (i / 4f)
-                        drawLine(gridColor, Offset(0f, y), Offset(size.width, y), 1.dp.toPx())
-                    }
-                    val cols = 6
-                    for (i in 0..cols) {
-                        val topX = size.width * (i / cols.toFloat())
-                        val botX = (topX - size.width * 0.5f) * 1.65f + size.width * 0.5f
-                        drawLine(gridColor, Offset(topX, horizonY), Offset(botX, size.height), 1.dp.toPx())
-                    }
-                }
-
-                // 4 Acid Lime HUD Corner Brackets
-                Slid3HudCorners(color = pal.accent2)
-
-                Column(
-                    verticalArrangement = Arrangement.SpaceBetween,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(horizontal = 15.dp, vertical = 11.dp)
+                        .statusBarsPadding()
+                        .height(176.dp)
+                        .graphicsLayer {
+                            rotationY = flipAnim.value
+                            cameraDistance = 16f * density
+                        }
+                        .pointerInput(stageIndex, stageCount) {
+                            var totalDx = 0f
+                            detectHorizontalDragGestures(
+                                onDragStart = { totalDx = 0f },
+                                onHorizontalDrag = { _, dragAmount -> totalDx += dragAmount },
+                                onDragEnd = {
+                                    if (totalDx < -36f) {
+                                        flipTrigger++
+                                        onCycleStageWidget(1)
+                                    } else if (totalDx > 36f) {
+                                        flipTrigger++
+                                        onCycleStageWidget(-1)
+                                    }
+                                }
+                            )
+                        }
                 ) {
-                    // Top Row: Kicker + Stage Dots
-                    Row(
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        val kickerText = when (stageIndex) {
-                            0 -> (activeApp?.label?.uppercase() ?: "SLID3 DECK")
-                            1 -> "LIVE · CYBER TIMER"
-                            2 -> "★ LIVE SIGNAL [${notifs.size}]"
-                            else -> "WIDGET SLOT · CATATAN"
+                    // Subtle perspective floor grid inside Hero Stage
+                    Canvas(modifier = Modifier.fillMaxSize()) {
+                        val gridColor = pal.cobalt.copy(alpha = 0.30f)
+                        val horizonY = size.height * 0.48f
+                        for (i in 0..4) {
+                            val y = horizonY + (size.height - horizonY) * (i / 4f)
+                            drawLine(gridColor, Offset(0f, y), Offset(size.width, y), 1.dp.toPx())
                         }
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Box(
-                                modifier = Modifier
-                                    .size(7.dp)
-                                    .clip(CircleShape)
-                                    .background(if (stageIndex == 2) pal.orange else pal.accent2)
-                            )
-                            Text(
-                                text = kickerText,
-                                color = if (stageIndex == 2) pal.orange else pal.accent2,
-                                fontFamily = pal.displayFont,
-                                fontWeight = FontWeight.Bold,
-                                fontStyle = FontStyle.Italic,
-                                fontSize = 10.sp,
-                                letterSpacing = 1.4.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-
-                        // 4 Tappable Stage Dots (matching .brc-stage-dot)
-                        Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
-                            repeat(4) { dotIdx ->
-                                val isSel = dotIdx == stageIndex
-                                Box(
-                                    modifier = Modifier
-                                        .size(width = if (isSel) 14.dp else 6.dp, height = 6.dp)
-                                        .clip(CircleShape)
-                                        .background(if (isSel) pal.accent2 else pal.accent2.copy(alpha = 0.28f))
-                                        .clickable {
-                                            val delta = dotIdx - stageIndex
-                                            if (delta != 0) {
-                                                flipTrigger++
-                                                onCycleStageWidget(delta)
-                                            }
-                                        }
-                                )
-                            }
+                        val cols = 6
+                        for (i in 0..cols) {
+                            val topX = size.width * (i / cols.toFloat())
+                            val botX = (topX - size.width * 0.5f) * 1.65f + size.width * 0.5f
+                            drawLine(gridColor, Offset(topX, horizonY), Offset(botX, size.height), 1.dp.toPx())
                         }
                     }
 
-                    // Stage Card Body
-                    when (stageIndex) {
-                        0 -> {
-                            // 1:1 3D Emblem & Clock Stage
+                    // Stage Content (bottom padding 34dp so overlapping S-Bar never covers controls!)
+                    Column(
+                        verticalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 36.dp)
+                    ) {
+                        // Top Row: Kicker + Live Weather Chip + Stage Dots
+                        Row(
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            val kickerText = when (currentCardId) {
+                                "music" -> if (mediaState.isPlaying) "NOW PLAYING · MINIDISC" else "MINIDISC · MEDIA"
+                                "clock" -> (activeApp?.label?.uppercase() ?: "SLID3 DECK")
+                                "timer" -> "LIVE · CYBER TIMER"
+                                "notif" -> "★ LIVE SIGNAL [${notifs.size}]"
+                                "note" -> "WIDGET SLOT · CATATAN"
+                                else -> "CUSTOM WIDGET"
+                            }
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                modifier = Modifier.fillMaxWidth()
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                modifier = Modifier.weight(1f)
                             ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = timeLabel,
-                                        color = Color.White,
-                                        fontFamily = pal.displayFont,
-                                        fontWeight = FontWeight.Bold,
-                                        fontStyle = FontStyle.Italic,
-                                        fontSize = 36.sp,
-                                        letterSpacing = 2.sp,
-                                        lineHeight = 36.sp
+                                Box(
+                                    modifier = Modifier
+                                        .size(7.dp)
+                                        .clip(CircleShape)
+                                        .background(if (currentCardId == "notif") pal.orange else pal.accent2)
+                                )
+                                Text(
+                                    text = kickerText,
+                                    color = if (currentCardId == "notif") pal.orange else pal.accent2,
+                                    fontFamily = pal.displayFont,
+                                    fontWeight = FontWeight.Bold,
+                                    fontStyle = FontStyle.Italic,
+                                    fontSize = 10.sp,
+                                    letterSpacing = 1.2.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+
+                            // Live Weather Chip (tappable to refresh live Open-Meteo data)
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                modifier = Modifier
+                                    .padding(end = 8.dp)
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(Color.White.copy(alpha = 0.08f))
+                                    .border(1.dp, pal.accent2.copy(alpha = 0.35f), RoundedCornerShape(6.dp))
+                                    .clickable(onClick = onRefreshWeather)
+                                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                            ) {
+                                Text(text = weather.icon, fontSize = 10.sp)
+                                Text(
+                                    text = "${weather.tempC}°C",
+                                    color = Color.White,
+                                    fontFamily = pal.displayFont,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 10.sp
+                                )
+                            }
+
+                            // Tappable Stage Dots
+                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                                repeat(stageCount) { dotIdx ->
+                                    val isSel = dotIdx == stageIndex
+                                    Box(
+                                        modifier = Modifier
+                                            .size(width = if (isSel) 14.dp else 6.dp, height = 6.dp)
+                                            .clip(CircleShape)
+                                            .background(if (isSel) pal.accent2 else pal.accent2.copy(alpha = 0.28f))
+                                            .clickable {
+                                                val delta = dotIdx - stageIndex
+                                                if (delta != 0) {
+                                                    flipTrigger++
+                                                    onCycleStageWidget(delta)
+                                                }
+                                            }
                                     )
-                                    Spacer(Modifier.height(4.dp))
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                }
+                            }
+                        }
+
+                        // Stage Card Body
+                        when (currentCardId) {
+                            "music" -> {
+                                // 1:1 Spinning MiniDisc Music Player
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    // Spinning MiniDisc Vinyl / Album Art
+                                    Box(
+                                        contentAlignment = Alignment.Center,
+                                        modifier = Modifier
+                                            .size(66.dp)
+                                            .graphicsLayer {
+                                                rotationZ = if (animationsActive && mediaState.isPlaying) discAngle else 0f
+                                            }
+                                            .clip(CircleShape)
+                                            .background(
+                                                Brush.sweepGradient(
+                                                    listOf(pal.cobalt, pal.navyDeep, pal.accent2.copy(alpha = 0.6f), pal.cobalt)
+                                                )
+                                            )
+                                            .border(2.dp, pal.accent2, CircleShape)
+                                            .clickable(onClick = onMediaPlayPause)
                                     ) {
+                                        if (mediaState.albumArt != null) {
+                                            Image(
+                                                bitmap = mediaState.albumArt,
+                                                contentDescription = null,
+                                                contentScale = ContentScale.Crop,
+                                                modifier = Modifier.fillMaxSize().clip(CircleShape)
+                                            )
+                                        }
+                                        // MiniDisc spindle hole
+                                        Box(
+                                            modifier = Modifier
+                                                .size(16.dp)
+                                                .clip(CircleShape)
+                                                .background(pal.navyDeep)
+                                                .border(1.5.dp, Color.White, CircleShape)
+                                        )
+                                    }
+
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            Text(
+                                                text = mediaState.title,
+                                                color = Color.White,
+                                                fontFamily = pal.displayFont,
+                                                fontWeight = FontWeight.Bold,
+                                                fontStyle = FontStyle.Italic,
+                                                fontSize = 15.sp,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                            // Mini animated EQ bars
+                                            Row(
+                                                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                                verticalAlignment = Alignment.Bottom,
+                                                modifier = Modifier.height(12.dp)
+                                            ) {
+                                                val h1 = if (mediaState.isPlaying) (4 + 8 * eqPulse).dp else 3.dp
+                                                val h2 = if (mediaState.isPlaying) (12 - 7 * eqPulse).dp else 5.dp
+                                                val h3 = if (mediaState.isPlaying) (6 + 6 * eqPulse).dp else 3.dp
+                                                Box(Modifier.width(3.dp).height(h1).background(pal.accent2))
+                                                Box(Modifier.width(3.dp).height(h2).background(pal.orange))
+                                                Box(Modifier.width(3.dp).height(h3).background(pal.accent2))
+                                            }
+                                        }
                                         Text(
-                                            text = dateLabel,
-                                            color = pal.accent2,
+                                            text = mediaState.artist,
+                                            color = Color.White.copy(alpha = 0.72f),
+                                            fontSize = 11.sp,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Spacer(Modifier.height(6.dp))
+                                        // Progress hairline
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .height(4.dp)
+                                                .clip(CircleShape)
+                                                .background(Color.White.copy(alpha = 0.16f))
+                                        ) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .fillMaxWidth(mediaState.progressFraction.coerceIn(0.06f, 1f))
+                                                    .fillMaxHeight()
+                                                    .background(Brush.horizontalGradient(listOf(pal.accent2, pal.orange)))
+                                            )
+                                        }
+                                        Spacer(Modifier.height(7.dp))
+                                        // Transport Controls: PREV / PLAY-PAUSE / NEXT
+                                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            StageMiniBtn("⏮", Color.White.copy(alpha = 0.15f), Color.White, onMediaPrev)
+                                            StageMiniBtn(
+                                                label = if (mediaState.isPlaying) "⏸ JEDA" else "▶ PUTAR",
+                                                bg = if (mediaState.isPlaying) pal.orange else pal.accent2,
+                                                fg = pal.ink,
+                                                onClick = onMediaPlayPause
+                                            )
+                                            StageMiniBtn("⏭", Color.White.copy(alpha = 0.15f), Color.White, onMediaNext)
+                                        }
+                                    }
+                                }
+                            }
+
+                            "clock" -> {
+                                // 1:1 3D Emblem & Clock Stage + Live Weather Condition
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = timeLabel,
+                                            color = Color.White,
                                             fontFamily = pal.displayFont,
                                             fontWeight = FontWeight.Bold,
-                                            fontSize = 11.sp,
-                                            letterSpacing = 1.2.sp
+                                            fontStyle = FontStyle.Italic,
+                                            fontSize = 38.sp,
+                                            letterSpacing = 2.sp,
+                                            lineHeight = 38.sp
                                         )
-                                        Text(
-                                            text = "·",
-                                            color = Color.White.copy(alpha = 0.35f),
-                                            fontSize = 11.sp
-                                        )
-                                        Text(
-                                            text = "${notifs.size} NOTIF",
-                                            color = Color.White.copy(alpha = 0.78f),
-                                            fontFamily = pal.displayFont,
-                                            fontWeight = FontWeight.SemiBold,
-                                            fontSize = 10.sp
+                                        Spacer(Modifier.height(4.dp))
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            Text(
+                                                text = dateLabel,
+                                                color = pal.accent2,
+                                                fontFamily = pal.displayFont,
+                                                fontWeight = FontWeight.Bold,
+                                                fontSize = 11.sp,
+                                                letterSpacing = 1.sp
+                                            )
+                                            Text("·", color = Color.White.copy(alpha = 0.35f), fontSize = 11.sp)
+                                            Text(
+                                                text = "${weather.condition} (${weather.humidity}%)",
+                                                color = Color.White.copy(alpha = 0.80f),
+                                                fontFamily = pal.displayFont,
+                                                fontWeight = FontWeight.SemiBold,
+                                                fontSize = 10.sp,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.clickable(onClick = onRefreshWeather)
+                                            )
+                                        }
+                                    }
+
+                                    // 3D Floating Active App Emblem
+                                    Box(
+                                        contentAlignment = Alignment.Center,
+                                        modifier = Modifier
+                                            .size(64.dp)
+                                            .graphicsLayer {
+                                                translationY = if (animationsActive) emblemFloatY else 0f
+                                                rotationY = -10f
+                                                cameraDistance = 12f * density
+                                            }
+                                            .clip(RoundedCornerShape(16.dp))
+                                            .background(
+                                                Brush.radialGradient(
+                                                    listOf(pal.cobalt.copy(alpha = 0.65f), pal.modalBg)
+                                                )
+                                            )
+                                            .border(1.5.dp, pal.accent2.copy(alpha = 0.75f), RoundedCornerShape(16.dp))
+                                            .clickable { if (activeApp != null) onLaunchApp(activeApp) }
+                                    ) {
+                                        Slid3AppIcon(
+                                            bitmap = activeAppIcon,
+                                            fallbackLetter = activeApp?.label ?: "S",
+                                            iconStyle = state.iconStyle,
+                                            size = 44.dp
                                         )
                                     }
                                 }
-
-                                // 3D Floating Active App Emblem (tap to launch focused app)
-                                Box(
-                                    contentAlignment = Alignment.Center,
-                                    modifier = Modifier
-                                        .padding(end = 4.dp)
-                                        .size(66.dp)
-                                        .graphicsLayer {
-                                            translationY = emblemFloatY
-                                            rotationY = -10f
-                                            cameraDistance = 12f * density
-                                        }
-                                        .clip(RoundedCornerShape(16.dp))
-                                        .background(
-                                            Brush.radialGradient(
-                                                listOf(pal.cobalt.copy(alpha = 0.65f), pal.modalBg)
-                                            )
-                                        )
-                                        .border(1.5.dp, pal.accent2.copy(alpha = 0.75f), RoundedCornerShape(16.dp))
-                                        .clickable {
-                                            if (activeApp != null) onLaunchApp(activeApp)
-                                        }
-                                ) {
-                                    Slid3AppIcon(
-                                        bitmap = activeAppIcon,
-                                        fallbackLetter = activeApp?.label ?: "S",
-                                        iconStyle = state.iconStyle,
-                                        size = 46.dp
-                                    )
-                                }
                             }
-                        }
 
-                        1 -> {
-                            // 1:1 Live Cyber-Timer Card
-                            val mins = timerSec / 60
-                            val secs = timerSec % 60
-                            val pct = (timerSec.toFloat() / timerTotal.coerceAtLeast(1)).coerceIn(0f, 1f)
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = "%02d:%02d".format(mins, secs),
-                                        color = Color.White,
-                                        fontFamily = pal.displayFont,
-                                        fontWeight = FontWeight.Bold,
-                                        fontStyle = FontStyle.Italic,
-                                        fontSize = 32.sp,
-                                        letterSpacing = 1.6.sp
-                                    )
-                                    Spacer(Modifier.height(6.dp))
+                            "timer" -> {
+                                // 1:1 Configurable Live Cyber-Timer Card
+                                val mins = timerSec / 60
+                                val secs = timerSec % 60
+                                val pct = (timerSec.toFloat() / timerTotal.coerceAtLeast(1)).coerceIn(0f, 1f)
+                                Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Column(
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .clickable {
+                                                    editTimerMin = timerSec / 60
+                                                    editTimerSec = timerSec % 60
+                                                    showTimerDialog = true
+                                                }
+                                        ) {
+                                            Text(
+                                                text = "%02d:%02d".format(mins, secs),
+                                                color = Color.White,
+                                                fontFamily = pal.displayFont,
+                                                fontWeight = FontWeight.Bold,
+                                                fontStyle = FontStyle.Italic,
+                                                fontSize = 34.sp,
+                                                letterSpacing = 1.8.sp
+                                            )
+                                            Text(
+                                                text = "Ketuk angka untuk atur durasi",
+                                                color = pal.accent2.copy(alpha = 0.75f),
+                                                fontSize = 9.5.sp
+                                            )
+                                        }
+                                        Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                            StageMiniBtn(
+                                                label = if (timerRunning) "⏸ JEDA" else "▶ MULAI",
+                                                bg = if (timerRunning) pal.orange else pal.accent2,
+                                                fg = pal.ink,
+                                                onClick = { timerRunning = !timerRunning }
+                                            )
+                                            StageMiniBtn("ATUR", pal.cobalt, Color.White) {
+                                                editTimerMin = timerSec / 60
+                                                editTimerSec = timerSec % 60
+                                                showTimerDialog = true
+                                            }
+                                            StageMiniBtn("-1m", Color.White.copy(alpha = 0.14f), Color.White) {
+                                                timerSec = (timerSec - 60).coerceAtLeast(10)
+                                            }
+                                            StageMiniBtn("+1m", Color.White.copy(alpha = 0.14f), Color.White) {
+                                                timerSec += 60
+                                                timerTotal = maxOf(timerTotal, timerSec)
+                                            }
+                                            StageMiniBtn("↺", Color.White.copy(alpha = 0.14f), pal.accent2) {
+                                                timerRunning = false
+                                                timerSec = state.timerDefaultSec
+                                                timerTotal = state.timerDefaultSec
+                                            }
+                                        }
+                                    }
                                     Box(
                                         modifier = Modifier
                                             .fillMaxWidth()
@@ -364,234 +576,272 @@ fun HomeScreen(
                                             modifier = Modifier
                                                 .fillMaxWidth(pct)
                                                 .fillMaxHeight()
-                                                .background(
-                                                    Brush.horizontalGradient(listOf(pal.accent2, pal.orange))
-                                                )
+                                                .background(Brush.horizontalGradient(listOf(pal.accent2, pal.orange)))
                                         )
                                     }
                                 }
-                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    Box(
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(10.dp))
-                                            .background(if (timerRunning) pal.orange else pal.accent2)
-                                            .clickable { timerRunning = !timerRunning }
-                                            .padding(horizontal = 10.dp, vertical = 7.dp)
-                                    ) {
+                            }
+
+                            "notif" -> {
+                                // 1:1 Live Pinned Signal Ticker (direct open + 1-tap permission CTA)
+                                val topNotif = notifs.firstOrNull()
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable {
+                                            when {
+                                                topNotif != null -> onOpenNotif(topNotif)
+                                                !notifListenerEnabled -> onOpenNotifListenerSettings()
+                                                else -> onOpenHub()
+                                            }
+                                        }
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
                                         Text(
-                                            text = if (timerRunning) "JEDA" else "MULAI",
-                                            color = pal.ink,
+                                            text = when {
+                                                topNotif != null -> "${topNotif.appName.uppercase()} · ${topNotif.sender}"
+                                                !notifListenerEnabled -> "AKSES NOTIFIKASI BELUM AKTIF"
+                                                else -> "ALL CLEAR · NO SIGNAL"
+                                            },
+                                            color = Color.White,
                                             fontFamily = pal.displayFont,
                                             fontWeight = FontWeight.Bold,
                                             fontStyle = FontStyle.Italic,
-                                            fontSize = 11.sp
+                                            fontSize = 14.sp,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Spacer(Modifier.height(3.dp))
+                                        Text(
+                                            text = when {
+                                                topNotif != null -> topNotif.text
+                                                !notifListenerEnabled -> "Ketuk IZINKAN agar notifikasi & judul musik tampil otomatis"
+                                                else -> "Geser ke kanan atau ketuk ◀ untuk buka Notif Hub"
+                                            },
+                                            color = Color.White.copy(alpha = 0.80f),
+                                            fontSize = 11.5.sp,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis
                                         )
                                     }
-                                    Box(
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(10.dp))
-                                            .background(Color.White.copy(alpha = 0.14f))
-                                            .clickable {
-                                                timerSec += 60
-                                                timerTotal = maxOf(timerTotal, timerSec)
-                                            }
-                                            .padding(horizontal = 8.dp, vertical = 7.dp)
-                                    ) {
-                                        Text("+1m", color = Color.White, fontFamily = pal.displayFont, fontWeight = FontWeight.Bold, fontSize = 10.sp)
-                                    }
-                                    Box(
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(10.dp))
-                                            .background(Color.White.copy(alpha = 0.14f))
-                                            .clickable {
-                                                timerRunning = false
-                                                timerSec = 300
-                                                timerTotal = 300
-                                            }
-                                            .padding(horizontal = 8.dp, vertical = 7.dp)
-                                    ) {
-                                        Text("↺", color = pal.accent2, fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                                    if (!notifListenerEnabled) {
+                                        StageMiniBtn("IZINKAN", pal.orange, Color.White, onOpenNotifListenerSettings)
+                                    } else if (topNotif != null) {
+                                        StageMiniBtn("BUKA ↗", pal.accent2, pal.ink) { onOpenNotif(topNotif) }
+                                    } else {
+                                        StageMiniBtn("HUB", pal.orange, Color.White, onOpenHub)
                                     }
                                 }
                             }
-                        }
 
-                        2 -> {
-                            // 1:1 Live Pinned Signal Ticker
-                            val topNotif = notifs.firstOrNull()
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = topNotif?.sender ?: "ALL CLEAR · NO SIGNAL",
-                                        color = Color.White,
-                                        fontFamily = pal.displayFont,
-                                        fontWeight = FontWeight.Bold,
-                                        fontStyle = FontStyle.Italic,
-                                        fontSize = 15.sp,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Spacer(Modifier.height(3.dp))
-                                    Text(
-                                        text = topNotif?.text ?: "Geser dari tepi kiri atau ketuk ◀ untuk buka Notif Hub",
-                                        color = Color.White.copy(alpha = 0.80f),
-                                        fontSize = 11.5.sp,
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                                Box(
+                            "note" -> {
+                                // 1:1 Editable Quick Note Slot
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                                     modifier = Modifier
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .background(pal.orange)
-                                        .clickable(onClick = onOpenHub)
-                                        .padding(horizontal = 10.dp, vertical = 7.dp)
+                                        .fillMaxWidth()
+                                        .clickable {
+                                            noteDraft = state.quickNote
+                                            showNoteDialog = true
+                                        }
                                 ) {
-                                    Text(
-                                        text = "HUB",
-                                        color = pal.ink,
-                                        fontFamily = pal.displayFont,
-                                        fontWeight = FontWeight.Bold,
-                                        fontStyle = FontStyle.Italic,
-                                        fontSize = 11.sp
-                                    )
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = state.quickNote.ifBlank { "Ketuk untuk menulis catatan cepat..." },
+                                            color = Color.White,
+                                            fontFamily = pal.displayFont,
+                                            fontWeight = FontWeight.SemiBold,
+                                            fontSize = 14.sp,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Spacer(Modifier.height(4.dp))
+                                        Text(
+                                            text = "Ketuk kartu atau EDIT untuk mengubah catatan",
+                                            color = pal.accent2.copy(alpha = 0.78f),
+                                            fontSize = 10.sp
+                                        )
+                                    }
+                                    StageMiniBtn("EDIT ✎", pal.accent2, pal.ink) {
+                                        noteDraft = state.quickNote
+                                        showNoteDialog = true
+                                    }
                                 }
                             }
-                        }
 
-                        else -> {
-                            // 1:1 Quick Note Slot
-                            Column(
-                                verticalArrangement = Arrangement.Center,
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Text(
-                                    text = state.quickNote.ifBlank { "Edit catatan di Pengaturan → Tata Letak" },
-                                    color = Color.White,
-                                    fontFamily = pal.displayFont,
-                                    fontWeight = FontWeight.SemiBold,
-                                    fontSize = 14.sp,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Spacer(Modifier.height(4.dp))
-                                Text(
-                                    text = "1-Slot Fixed Widget · Geser panggung untuk ganti kartu",
-                                    color = pal.accent2.copy(alpha = 0.78f),
-                                    fontSize = 10.sp
-                                )
+                            else -> {
+                                // Real Custom Android AppWidgetHost Slot
+                                if (state.customWidgetId >= 0 && customWidgetView != null) {
+                                    Column(modifier = Modifier.fillMaxWidth()) {
+                                        Row(
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp)
+                                        ) {
+                                            StageMiniBtn("GANTI WIDGET", pal.cobalt, Color.White, onPickCustomWidget)
+                                            StageMiniBtn("HAPUS ✕", Color(0xFF991B1B), Color.White, onRemoveCustomWidget)
+                                        }
+                                        AndroidView(
+                                            factory = {
+                                                (customWidgetView.parent as? ViewGroup)?.removeView(customWidgetView)
+                                                customWidgetView
+                                            },
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .height(74.dp)
+                                                .clip(RoundedCornerShape(8.dp))
+                                        )
+                                    }
+                                } else {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = "SLOT WIDGET ANDROID",
+                                                color = Color.White,
+                                                fontFamily = pal.displayFont,
+                                                fontWeight = FontWeight.Bold,
+                                                fontStyle = FontStyle.Italic,
+                                                fontSize = 14.sp
+                                            )
+                                            Spacer(Modifier.height(3.dp))
+                                            Text(
+                                                text = "Pasang widget aplikasi Android favoritmu langsung di panggung SLID3",
+                                                color = Color.White.copy(alpha = 0.76f),
+                                                fontSize = 11.sp,
+                                                maxLines = 2
+                                            )
+                                        }
+                                        Spacer(Modifier.width(8.dp))
+                                        StageMiniBtn("+ PILIH", pal.accent2, pal.ink, onPickCustomWidget)
+                                    }
+                                }
                             }
                         }
                     }
                 }
-            }
-        }
 
-        // ===== 1:1 NON-STRETCHING 3-SLICE SLID3 S-BAR =====
-        Slid3SwooshBar(
-            title = "menu",
-            onOpenHub = onOpenHub,
-            onOpenSearch = onOpenSearch
-        )
-
-        // ===== 1:1 SLID3 HOME DIAL LIST + ONE-THUMB DIAL SCRUB =====
-        var listHeightPx by remember { mutableIntStateOf(1) }
-        Box(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth()
-                .onSizeChanged { listHeightPx = it.height.coerceAtLeast(1) }
-        ) {
-            LazyColumn(
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-                contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 26.dp),
-                modifier = Modifier
-                    .fillMaxSize()
-                    .navigationBarsPadding()
-            ) {
-                itemsIndexed(favoriteApps, key = { _, app -> app.packageName }) { idx, app ->
-                    val isActive = idx == safeFavIdx
-                    val appNotifs = notifs.filter { it.packageName == app.packageName }
-                    val topNotif = appNotifs.firstOrNull()
-                    var iconBmp by remember(app.packageName, state.iconPackPackage) { mutableStateOf<ImageBitmap?>(null) }
-                    LaunchedEffect(app.packageName, state.iconPackPackage) {
-                        iconBmp = iconLoader(app)
-                    }
-
-                    val rowShape = RoundedCornerShape(cardRadius)
-                    val rowOffsetX by animateDpAsState(
-                        targetValue = if (isActive) 4.dp else 0.dp,
-                        animationSpec = spring(dampingRatio = 0.75f, stiffness = Spring.StiffnessMedium),
-                        label = "rowSlide"
+                // 1:1 Overlapping 3-Slice SLID3 S-Bar sitting at bottom of Hero Stage (-22dp overlap!)
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .offset(y = 22.dp)
+                ) {
+                    Slid3SwooshBar(
+                        title = "menu",
+                        onOpenHub = onOpenHub,
+                        onOpenSearch = onOpenSearch
                     )
+                }
+            }
 
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .offset(x = rowOffsetX)
-                    ) {
-                        // Hard-offset ink shadow
-                        if (shadowOff > 0.dp) {
-                            Box(
-                                modifier = Modifier
-                                    .matchParentSize()
-                                    .offset(
-                                        x = if (isActive) shadowOff else (shadowOff * 0.75f),
-                                        y = if (isActive) shadowOff else (shadowOff * 0.75f)
-                                    )
-                                    .clip(rowShape)
-                                    .background(pal.ink)
-                            )
+            // Spacer compensating for the 22dp S-Bar downward protrusion
+            Spacer(Modifier.height(22.dp))
+
+            // ===== 1:1 FLUSH-RIGHT ROUNDED-LEFT HOME DIAL LIST (.brc-navi-row) =====
+            var listHeightPx by remember { mutableIntStateOf(1) }
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .onSizeChanged { listHeightPx = it.height.coerceAtLeast(1) }
+            ) {
+                LazyColumn(
+                    verticalArrangement = Arrangement.spacedBy(9.dp),
+                    contentPadding = PaddingValues(top = 12.dp, bottom = 26.dp),
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .navigationBarsPadding()
+                ) {
+                    itemsIndexed(favoriteApps, key = { _, app -> app.packageName }) { idx, app ->
+                        val isActive = idx == safeFavIdx
+                        val appNotifs = notifs.filter { it.packageName == app.packageName }
+                        val topNotif = appNotifs.firstOrNull()
+                        var iconBmp by remember(app.packageName, state.iconPackPackage) { mutableStateOf<ImageBitmap?>(null) }
+                        LaunchedEffect(app.packageName, state.iconPackPackage) {
+                            iconBmp = iconLoader(app)
                         }
 
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
+                        // Flush-right rounded-left pill (mirrors if leftHanded!)
+                        val rowShape = if (state.leftHanded) {
+                            RoundedCornerShape(topStart = 0.dp, bottomStart = 0.dp, topEnd = 50.dp, bottomEnd = 50.dp)
+                        } else {
+                            RoundedCornerShape(topStart = 50.dp, bottomStart = 50.dp, topEnd = 0.dp, bottomEnd = 0.dp)
+                        }
+
+                        val rowInset by animateDpAsState(
+                            targetValue = if (isActive) 10.dp else 20.dp,
+                            animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMedium),
+                            label = "rowInset"
+                        )
+
+                        Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(rowShape)
-                                .background(
-                                    if (isActive) {
-                                        Brush.horizontalGradient(
-                                            listOf(pal.cobalt, pal.surfaceCard)
-                                        )
-                                    } else {
-                                        Brush.horizontalGradient(
-                                            listOf(pal.modalBg.copy(alpha = 0.90f), pal.navyDeep.copy(alpha = 0.94f))
-                                        )
-                                    }
-                                )
-                                .border(
-                                    width = 1.5.dp,
-                                    color = if (isActive) pal.accent2.copy(alpha = 0.85f) else pal.cobalt.copy(alpha = 0.45f),
-                                    shape = rowShape
-                                )
-                                .combinedClickable(
-                                    onClick = {
-                                        activeFavIdx = idx
-                                        onLaunchApp(app)
-                                    },
-                                    onLongClick = { onLongPressApp(app) }
+                                .padding(
+                                    start = if (state.leftHanded) 0.dp else rowInset,
+                                    end = if (state.leftHanded) rowInset else 0.dp
                                 )
                         ) {
-                            // 4.5dp Acid Lime left accent bar on active tile
-                            Box(
-                                modifier = Modifier
-                                    .width(if (isActive) 4.5.dp else 0.dp)
-                                    .height(58.dp)
-                                    .background(pal.accent2)
-                            )
+                            // Hard-offset ink shadow
+                            if (shadowOff > 0.dp) {
+                                Box(
+                                    modifier = Modifier
+                                        .matchParentSize()
+                                        .offset(
+                                            x = if (state.leftHanded) shadowOff else (-shadowOff * 0.5f),
+                                            y = if (isActive) shadowOff else (shadowOff * 0.75f)
+                                        )
+                                        .clip(rowShape)
+                                        .background(pal.ink)
+                                )
+                            }
 
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
                                 modifier = Modifier
-                                    .weight(1f)
-                                    .padding(horizontal = 13.dp, vertical = 10.dp)
+                                    .fillMaxWidth()
+                                    .clip(rowShape)
+                                    .background(
+                                        if (isActive) {
+                                            Brush.horizontalGradient(listOf(pal.cobalt, pal.surfaceCard))
+                                        } else {
+                                            Brush.horizontalGradient(
+                                                listOf(pal.modalBg.copy(alpha = 0.92f), pal.navyDeep.copy(alpha = 0.96f))
+                                            )
+                                        }
+                                    )
+                                    .border(
+                                        width = 1.5.dp,
+                                        color = if (isActive) pal.accent2.copy(alpha = 0.90f) else pal.cobalt.copy(alpha = 0.45f),
+                                        shape = rowShape
+                                    )
+                                    .combinedClickable(
+                                        onClick = {
+                                            activeFavIdx = idx
+                                            onLaunchApp(app)
+                                        },
+                                        onLongClick = { onLongPressApp(app) }
+                                    )
+                                    .padding(horizontal = 16.dp, vertical = 10.dp)
                             ) {
+                                // Left Acid Lime accent pip on active row
+                                if (isActive) {
+                                    Box(
+                                        modifier = Modifier
+                                            .padding(end = 10.dp)
+                                            .width(4.dp)
+                                            .height(30.dp)
+                                            .clip(CircleShape)
+                                            .background(pal.accent2)
+                                    )
+                                }
+
                                 Box {
                                     Slid3AppIcon(
                                         bitmap = iconBmp,
@@ -611,6 +861,8 @@ fun HomeScreen(
                                         )
                                     }
                                 }
+
+                                Spacer(Modifier.width(12.dp))
 
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
@@ -655,7 +907,6 @@ fun HomeScreen(
                                         }
                                     }
 
-                                    // Active right-pointing Acid Lime triangle (matching .tri-right)
                                     if (isActive) {
                                         Canvas(modifier = Modifier.size(width = 10.dp, height = 12.dp)) {
                                             val p = Path().apply {
@@ -674,29 +925,189 @@ fun HomeScreen(
                         }
                     }
                 }
-            }
 
-            // Invisible One-Thumb Dial Scrub Rail on thumb edge (right by default, left if leftHanded)
-            if (favoriteApps.size > 1) {
-                Box(
-                    modifier = Modifier
-                        .align(if (state.leftHanded) Alignment.CenterStart else Alignment.CenterEnd)
-                        .fillMaxHeight()
-                        .width(30.dp)
-                        .pointerInput(favoriteApps.size, listHeightPx) {
-                            detectVerticalDragGestures { change, _ ->
-                                change.consume()
-                                val frac = (change.position.y / listHeightPx.toFloat()).coerceIn(0f, 0.999f)
-                                val target = (frac * favoriteApps.size).toInt().coerceIn(0, favoriteApps.lastIndex)
-                                if (target != activeFavIdx) {
-                                    activeFavIdx = target
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    onScrubTick()
+                // Invisible One-Thumb Dial Scrub Rail on thumb edge
+                if (favoriteApps.size > 1) {
+                    Box(
+                        modifier = Modifier
+                            .align(if (state.leftHanded) Alignment.CenterStart else Alignment.CenterEnd)
+                            .fillMaxHeight()
+                            .width(30.dp)
+                            .pointerInput(favoriteApps.size, listHeightPx) {
+                                detectVerticalDragGestures { change, _ ->
+                                    change.consume()
+                                    val frac = (change.position.y / listHeightPx.toFloat()).coerceIn(0f, 0.999f)
+                                    val target = (frac * favoriteApps.size).toInt().coerceIn(0, favoriteApps.lastIndex)
+                                    if (target != activeFavIdx) {
+                                        activeFavIdx = target
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        onScrubTick()
+                                    }
                                 }
                             }
-                        }
-                )
+                    )
+                }
             }
         }
+
+        // ===== IN-APP MODAL: ATUR DURASI CYBER TIMER =====
+        if (showTimerDialog) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.72f))
+                    .clickable { showTimerDialog = false }
+                    .padding(24.dp)
+            ) {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(pal.modalBg, RoundedCornerShape(12.dp))
+                        .border(2.dp, pal.accent2, RoundedCornerShape(12.dp))
+                        .clickable(enabled = false) {}
+                        .padding(16.dp)
+                ) {
+                    Text(
+                        text = "ATUR CYBER TIMER",
+                        color = pal.accent2,
+                        fontFamily = pal.displayFont,
+                        fontWeight = FontWeight.Black,
+                        fontStyle = FontStyle.Italic,
+                        fontSize = 15.sp,
+                        letterSpacing = 1.2.sp
+                    )
+                    Text(
+                        text = "%02d:%02d".format(editTimerMin, editTimerSec),
+                        color = Color.White,
+                        fontFamily = pal.displayFont,
+                        fontWeight = FontWeight.Bold,
+                        fontStyle = FontStyle.Italic,
+                        fontSize = 36.sp
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                        StageMiniBtn("-5m", pal.surfaceCard, Color.White) { editTimerMin = (editTimerMin - 5).coerceAtLeast(0) }
+                        StageMiniBtn("-1m", pal.surfaceCard, Color.White) { editTimerMin = (editTimerMin - 1).coerceAtLeast(0) }
+                        StageMiniBtn("+1m", pal.cobalt, Color.White) { editTimerMin = (editTimerMin + 1).coerceAtMost(180) }
+                        StageMiniBtn("+5m", pal.cobalt, Color.White) { editTimerMin = (editTimerMin + 5).coerceAtMost(180) }
+                        StageMiniBtn("+15s", pal.surfaceCard, pal.accent2) {
+                            val total = editTimerMin * 60 + editTimerSec + 15
+                            editTimerMin = (total / 60).coerceAtMost(180)
+                            editTimerSec = total % 60
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                        listOf(1, 5, 10, 15, 25).forEach { m ->
+                            StageMiniBtn("${m}m", pal.navyDeep, pal.accent2) {
+                                editTimerMin = m
+                                editTimerSec = 0
+                            }
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.End, modifier = Modifier.fillMaxWidth()) {
+                        StageMiniBtn("BATAL", pal.surfaceCard, Color.White) { showTimerDialog = false }
+                        Spacer(Modifier.width(8.dp))
+                        StageMiniBtn("TERAPKAN", pal.accent2, pal.ink) {
+                            val sec = (editTimerMin * 60 + editTimerSec).coerceAtLeast(10)
+                            timerRunning = false
+                            timerSec = sec
+                            timerTotal = sec
+                            onUpdateTimerDefault(sec)
+                            showTimerDialog = false
+                        }
+                    }
+                }
+            }
+        }
+
+        // ===== IN-APP MODAL: EDIT CATATAN CEPAT =====
+        if (showNoteDialog) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.72f))
+                    .clickable { showNoteDialog = false }
+                    .padding(24.dp)
+            ) {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(pal.modalBg, RoundedCornerShape(12.dp))
+                        .border(2.dp, pal.accent2, RoundedCornerShape(12.dp))
+                        .clickable(enabled = false) {}
+                        .padding(16.dp)
+                ) {
+                    Text(
+                        text = "EDIT CATATAN STAGE",
+                        color = pal.accent2,
+                        fontFamily = pal.displayFont,
+                        fontWeight = FontWeight.Black,
+                        fontStyle = FontStyle.Italic,
+                        fontSize = 15.sp,
+                        letterSpacing = 1.2.sp
+                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 78.dp)
+                            .background(pal.navyDeep, RoundedCornerShape(8.dp))
+                            .border(1.5.dp, pal.cobalt, RoundedCornerShape(8.dp))
+                            .padding(12.dp)
+                    ) {
+                        BasicTextField(
+                            value = noteDraft,
+                            onValueChange = { noteDraft = it },
+                            textStyle = TextStyle(color = Color.White, fontSize = 14.sp),
+                            cursorBrush = SolidColor(pal.accent2),
+                            modifier = Modifier.fillMaxWidth(),
+                            decorationBox = { inner ->
+                                if (noteDraft.isEmpty()) {
+                                    Text("Tulis catatan singkat di sini...", color = Color.White.copy(alpha = 0.45f), fontSize = 13.sp)
+                                }
+                                inner()
+                            }
+                        )
+                    }
+                    Row(horizontalArrangement = Arrangement.End, modifier = Modifier.fillMaxWidth()) {
+                        StageMiniBtn("BATAL", pal.surfaceCard, Color.White) { showNoteDialog = false }
+                        Spacer(Modifier.width(8.dp))
+                        StageMiniBtn("SIMPAN", pal.accent2, pal.ink) {
+                            onUpdateQuickNote(noteDraft.trim())
+                            showNoteDialog = false
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StageMiniBtn(
+    label: String,
+    bg: Color,
+    fg: Color,
+    onClick: () -> Unit
+) {
+    val pal = LocalSlid3Palette.current
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .clip(RoundedCornerShape(8.dp))
+            .background(bg)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 9.dp, vertical = 6.dp)
+    ) {
+        Text(
+            text = label,
+            color = fg,
+            fontFamily = pal.displayFont,
+            fontWeight = FontWeight.Bold,
+            fontStyle = FontStyle.Italic,
+            fontSize = 10.5.sp
+        )
     }
 }

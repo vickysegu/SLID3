@@ -37,6 +37,8 @@ fun SettingsModal(
     onUpdateState: (LauncherStateData) -> Unit,
     onPickWallpaper: () -> Unit,
     onClearWallpaper: () -> Unit,
+    onPickCustomWidget: () -> Unit,
+    onRemoveCustomWidget: () -> Unit,
     onOpenHomeRoleSettings: () -> Unit,
     onOpenNotifListenerSettings: () -> Unit,
     onOpenControlCenter: () -> Unit,
@@ -48,6 +50,15 @@ fun SettingsModal(
     val pal = LocalSlid3Palette.current
     var tab by remember { mutableStateOf("TEMA") }
     val tabs = listOf("TEMA", "TATA LETAK", "SISTEM", "GESTUR")
+
+    val allStageWidgetDefs = listOf(
+        "music" to "♪ MiniDisc",
+        "clock" to "◈ Jam 3D",
+        "timer" to "⏱ Timer",
+        "notif" to "★ Notif",
+        "note" to "✎ Catatan",
+        "widget" to "⊞ Widget Android"
+    )
 
     Box(
         modifier = Modifier
@@ -259,7 +270,96 @@ fun SettingsModal(
                     }
 
                     "TATA LETAK" -> {
-                        // Hidden Apps restore (redundant Home Favorites list removed per user request!)
+                        SectionLabel("KARTU HERO STAGE & CUSTOM WIDGET ↘")
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(pal.surfaceCard, RoundedCornerShape(6.dp))
+                                .border(1.dp, Color.White.copy(alpha = 0.2f), RoundedCornerShape(6.dp))
+                                .padding(10.dp)
+                        ) {
+                            Text(
+                                "Pilih kartu yang tampil di Hero Stage (minimal 1 aktif):",
+                                color = Color.White.copy(alpha = 0.80f),
+                                fontSize = 10.5.sp
+                            )
+                            allStageWidgetDefs.chunked(2).forEach { pair ->
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                                    pair.forEach { (id, label) ->
+                                        val active = id in state.stageWidgets
+                                        Box(
+                                            contentAlignment = Alignment.Center,
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .background(if (active) pal.cobalt else pal.navyDeep, RoundedCornerShape(6.dp))
+                                                .border(1.dp, if (active) pal.accent2 else Color.White.copy(alpha = 0.25f), RoundedCornerShape(6.dp))
+                                                .clickable {
+                                                    val next = if (active) {
+                                                        if (state.stageWidgets.size > 1) state.stageWidgets - id else state.stageWidgets
+                                                    } else {
+                                                        state.stageWidgets + id
+                                                    }
+                                                    onUpdateState(state.copy(stageWidgets = next, stageWidgetIndex = 0))
+                                                }
+                                                .padding(vertical = 7.dp, horizontal = 6.dp)
+                                        ) {
+                                            Text(
+                                                text = if (active) "✓ $label" else label,
+                                                color = if (active) pal.accent2 else Color.White.copy(alpha = 0.65f),
+                                                fontWeight = FontWeight.Bold,
+                                                fontSize = 10.sp
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text(
+                                    text = if (state.customWidgetId >= 0) "⊞ GANTI WIDGET ANDROID" else "+ PASANG WIDGET ANDROID",
+                                    color = pal.ink,
+                                    fontWeight = FontWeight.Black,
+                                    fontSize = 10.sp,
+                                    modifier = Modifier
+                                        .background(pal.accent2, RoundedCornerShape(4.dp))
+                                        .clickable {
+                                            onClose()
+                                            onPickCustomWidget()
+                                        }
+                                        .padding(horizontal = 10.dp, vertical = 7.dp)
+                                )
+                                if (state.customWidgetId >= 0) {
+                                    Text(
+                                        text = "HAPUS ✕",
+                                        color = Color.White,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 10.sp,
+                                        modifier = Modifier
+                                            .background(Color(0xFF991B1B), RoundedCornerShape(4.dp))
+                                            .clickable(onClick = onRemoveCustomWidget)
+                                            .padding(horizontal = 10.dp, vertical = 7.dp)
+                                    )
+                                }
+                            }
+                        }
+
+                        SectionLabel("CATATAN STAGE WIDGET ↘")
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(pal.navyDeep, RoundedCornerShape(4.dp))
+                                .border(1.dp, Color.White.copy(alpha = 0.35f), RoundedCornerShape(4.dp))
+                                .padding(10.dp)
+                        ) {
+                            BasicTextField(
+                                value = state.quickNote,
+                                onValueChange = { onUpdateState(state.copy(quickNote = it)) },
+                                textStyle = TextStyle(color = Color.White, fontSize = 12.sp),
+                                cursorBrush = SolidColor(pal.orange),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+
                         SectionLabel("APLIKASI TERSEMBUNYI (${state.hiddenApps.size}) ↘")
                         Column(
                             verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -297,23 +397,6 @@ fun SettingsModal(
                                     }
                                 }
                             }
-                        }
-
-                        SectionLabel("CATATAN STAGE WIDGET ↘")
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .background(pal.navyDeep, RoundedCornerShape(4.dp))
-                                .border(1.dp, Color.White.copy(alpha = 0.35f), RoundedCornerShape(4.dp))
-                                .padding(10.dp)
-                        ) {
-                            BasicTextField(
-                                value = state.quickNote,
-                                onValueChange = { onUpdateState(state.copy(quickNote = it)) },
-                                textStyle = TextStyle(color = Color.White, fontSize = 12.sp),
-                                cursorBrush = SolidColor(pal.orange),
-                                modifier = Modifier.fillMaxWidth()
-                            )
                         }
 
                         SectionLabel("GRID & ERGONOMI ↘")
@@ -354,7 +437,7 @@ fun SettingsModal(
                     "SISTEM" -> {
                         SectionLabel("IZIN LAUNCHER ANDROID ↘")
                         ActionRow("Default Home Launcher", "Setel SLID3 sebagai layar utama (ROLE_HOME)", "ATUR", onOpenHomeRoleSettings)
-                        ActionRow("Akses Notifikasi & Media", "Aktifkan Notif Hub, Hub Peek & Balas Cepat", "ATUR", onOpenNotifListenerSettings)
+                        ActionRow("Akses Notifikasi & Media", "Aktifkan Notif Hub, Hub Peek, Balas Cepat & MiniDisc", "ATUR", onOpenNotifListenerSettings)
 
                         SectionLabel("AUDIO & BACKUP ↘")
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
@@ -393,7 +476,7 @@ fun SettingsModal(
                             )
                         }
 
-                        // VISEGU Y2K / Kinetic TDR Creator Watermark -> https://vickysegu.github.io
+                        // VISEGU Creator Watermark -> https://vickysegu.github.io
                         Slid3ViseguWatermark(onOpenPortfolio = onOpenViseguPortfolio)
                     }
 
@@ -410,6 +493,7 @@ fun SettingsModal(
                             GestureRow("→ Geser Kanan (Home)", "Hub Peek + Scrub Atas/Bawah · Tarik Jauh = Full Hub")
                             GestureRow("← Geser Kiri (Home)", "All Apps Blade Kanan (di atas Home diam)")
                             GestureRow("↓ Geser Turun (Home)", "System Control Center Android")
+                            GestureRow("↔ Geser Hero Stage", "Pindah kartu MiniDisc, Jam 3D, Timer, Notif, Catatan, Widget")
                             GestureRow("↕ Tahan Lama App", "Pin Home (1-6), Pindah Kategori, Sembunyikan")
                         }
                         Text(

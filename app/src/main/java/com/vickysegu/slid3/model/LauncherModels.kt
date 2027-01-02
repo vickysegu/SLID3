@@ -3,6 +3,7 @@ package com.vickysegu.slid3.model
 import android.app.PendingIntent
 import android.app.RemoteInput
 import androidx.compose.runtime.Immutable
+import androidx.compose.ui.graphics.ImageBitmap
 
 enum class LauncherScreen { HOME, ALL_APPS, NOTIF_HUB }
 enum class AllAppsMode { LIST, GRID }
@@ -37,6 +38,26 @@ data class NotifItem(
     val contentIntent: PendingIntent? = null,
     val replyIntent: PendingIntent? = null,
     val remoteInput: RemoteInput? = null
+)
+
+@Immutable
+data class WeatherInfo(
+    val tempC: Int = 29,
+    val humidity: Int = 75,
+    val icon: String = "⛅",
+    val condition: String = "Cerah Berawan",
+    val isLive: Boolean = false
+)
+
+@Immutable
+data class MediaTrackState(
+    val title: String = "Siap Putar Musik",
+    val artist: String = "Buka Spotify / YouTube Music",
+    val isPlaying: Boolean = false,
+    val progressFraction: Float = 0f,
+    val albumArt: ImageBitmap? = null,
+    val packageName: String = "",
+    val hasActiveSession: Boolean = false
 )
 
 @Immutable
@@ -86,6 +107,9 @@ data class LauncherStateData(
     val leftHanded: Boolean = false,
     val soundOn: Boolean = true,
     val stageWidgetIndex: Int = 0,
+    val stageWidgets: List<String> = listOf("music", "clock", "timer", "notif", "note", "widget"),
+    val timerDefaultSec: Int = 300,
+    val customWidgetId: Int = -1,
     val quickNote: String = "SLID3 · Kinetic Android Launcher"
 )
 

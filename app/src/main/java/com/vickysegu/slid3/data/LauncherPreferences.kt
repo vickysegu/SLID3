@@ -1,7 +1,6 @@
 package com.vickysegu.slid3.data
 
 import android.content.Context
-import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.floatPreferencesKey
@@ -46,10 +45,16 @@ class LauncherPreferences(private val context: Context) {
         val LEFT_HAND = booleanPreferencesKey("left_handed")
         val SOUND_ON = booleanPreferencesKey("sound_on")
         val STAGE_IDX = intPreferencesKey("stage_idx")
+        val STAGE_WIDGETS = stringPreferencesKey("stage_widgets_csv")
+        val TIMER_DEFAULT_SEC = intPreferencesKey("timer_default_sec")
+        val CUSTOM_WIDGET_ID = intPreferencesKey("custom_widget_id")
         val QUICK_NOTE = stringPreferencesKey("quick_note")
     }
 
+    private val defaultStageWidgets = listOf("music", "clock", "timer", "notif", "note", "widget")
+
     val stateFlow: Flow<LauncherStateData> = context.slid3DataStore.data.map { p ->
+        val parsedWidgets = csvToList(p[Keys.STAGE_WIDGETS]).ifEmpty { defaultStageWidgets }
         LauncherStateData(
             presetId = p[Keys.PRESET] ?: "slid3",
             cobaltHex = p[Keys.COBALT] ?: 0xFF1E46B8,
@@ -78,7 +83,10 @@ class LauncherPreferences(private val context: Context) {
             leftHanded = p[Keys.LEFT_HAND] ?: false,
             soundOn = p[Keys.SOUND_ON] ?: true,
             stageWidgetIndex = p[Keys.STAGE_IDX] ?: 0,
-            quickNote = p[Keys.QUICK_NOTE] ?: "SLID3 · Pure Flat Y2K"
+            stageWidgets = parsedWidgets,
+            timerDefaultSec = (p[Keys.TIMER_DEFAULT_SEC] ?: 300).coerceIn(10, 10800),
+            customWidgetId = p[Keys.CUSTOM_WIDGET_ID] ?: -1,
+            quickNote = p[Keys.QUICK_NOTE] ?: "SLID3 · Kinetic Android Launcher"
         )
     }
 
@@ -87,6 +95,7 @@ class LauncherPreferences(private val context: Context) {
             p[Keys.PRESET] = data.presetId
             p[Keys.COBALT] = data.cobaltHex
             p[Keys.ORANGE] = data.orangeHex
+            p[Keys.ACCENT2] = data.accent2Hex
             p[Keys.NAVY] = data.navyHex
             p[Keys.SCANLINE] = data.scanlineAlpha
             p[Keys.SHADOW] = data.hardShadowDp
@@ -110,6 +119,9 @@ class LauncherPreferences(private val context: Context) {
             p[Keys.LEFT_HAND] = data.leftHanded
             p[Keys.SOUND_ON] = data.soundOn
             p[Keys.STAGE_IDX] = data.stageWidgetIndex
+            p[Keys.STAGE_WIDGETS] = data.stageWidgets.ifEmpty { defaultStageWidgets }.joinToString(",")
+            p[Keys.TIMER_DEFAULT_SEC] = data.timerDefaultSec.coerceIn(10, 10800)
+            p[Keys.CUSTOM_WIDGET_ID] = data.customWidgetId
             p[Keys.QUICK_NOTE] = data.quickNote
         }
     }
@@ -118,6 +130,7 @@ class LauncherPreferences(private val context: Context) {
         put("presetId", data.presetId)
         put("cobaltHex", data.cobaltHex)
         put("orangeHex", data.orangeHex)
+        put("accent2Hex", data.accent2Hex)
         put("navyHex", data.navyHex)
         put("scanlineAlpha", data.scanlineAlpha)
         put("hardShadowDp", data.hardShadowDp)
@@ -128,7 +141,9 @@ class LauncherPreferences(private val context: Context) {
         put("iconPackPackage", data.iconPackPackage)
         put("gridCols", data.gridCols)
         put("leftHanded", data.leftHanded)
+        put("timerDefaultSec", data.timerDefaultSec)
         put("quickNote", data.quickNote)
+        put("stageWidgets", JSONArray(data.stageWidgets))
         put("favorites", JSONArray(data.favorites))
         put("hiddenApps", JSONArray(data.hiddenApps.toList()))
     }.toString(2)
@@ -139,12 +154,14 @@ class LauncherPreferences(private val context: Context) {
             presetId = o.optString("presetId", current.presetId),
             cobaltHex = o.optLong("cobaltHex", current.cobaltHex),
             orangeHex = o.optLong("orangeHex", current.orangeHex),
+            accent2Hex = o.optLong("accent2Hex", current.accent2Hex),
             navyHex = o.optLong("navyHex", current.navyHex),
             scanlineAlpha = o.optDouble("scanlineAlpha", current.scanlineAlpha.toDouble()).toFloat(),
             hardShadowDp = o.optDouble("hardShadowDp", current.hardShadowDp.toDouble()).toFloat(),
             cornerRadiusDp = o.optDouble("cornerRadiusDp", current.cornerRadiusDp.toDouble()).toFloat(),
             gridCols = o.optInt("gridCols", current.gridCols).coerceIn(3, 5),
             leftHanded = o.optBoolean("leftHanded", current.leftHanded),
+            timerDefaultSec = o.optInt("timerDefaultSec", current.timerDefaultSec).coerceIn(10, 10800),
             quickNote = o.optString("quickNote", current.quickNote)
         )
     }.getOrNull()
