@@ -42,6 +42,7 @@ data class NotifItem(
 
 @Immutable
 data class WeatherInfo(
+    val cityName: String = "Padang",
     val tempC: Int = 29,
     val humidity: Int = 75,
     val icon: String = "⛅",
@@ -110,6 +111,7 @@ data class LauncherStateData(
     val stageWidgets: List<String> = listOf("music", "clock", "timer", "notif", "note", "widget"),
     val timerDefaultSec: Int = 300,
     val customWidgetId: Int = -1,
+    val weatherCity: String = "Padang",
     val quickNote: String = "SLID3 · Kinetic Android Launcher"
 )
 

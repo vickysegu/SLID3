@@ -50,6 +50,7 @@ import com.vickysegu.slid3.ui.components.Slid3SubHeader
 import com.vickysegu.slid3.ui.components.slid3ChamferShape
 import com.vickysegu.slid3.ui.theme.LocalSlid3Palette
 import kotlinx.coroutines.launch
+import java.util.Locale
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -69,6 +70,7 @@ fun AllAppsScreen(
     val pal = LocalSlid3Palette.current
     var query by remember { mutableStateOf("") }
     var activeCat by remember { mutableStateOf("SEMUA") }
+    var activeAlphaBubble by remember { mutableStateOf<Char?>(null) }
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
 
@@ -168,8 +170,12 @@ fun AllAppsScreen(
         // MAIN BODY: LIST A-Z or FILE MANAGER GRID
         Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
             if (state.allAppsMode == AllAppsMode.LIST) {
-                val letters = remember(visibleApps) {
-                    visibleApps.map { it.label.firstOrNull()?.uppercaseChar() ?: '#' }.distinct().sorted()
+                val listApps = remember(visibleApps, activeCat, q) {
+                    if (activeCat == "SEMUA" || q.isNotEmpty()) visibleApps
+                    else visibleApps.filter { it.category == activeCat }
+                }
+                val letters = remember(listApps) {
+                    listApps.map { it.label.firstOrNull()?.uppercaseChar() ?: '#' }.distinct().sorted()
                 }
                 LazyColumn(
                     state = listState,
@@ -177,7 +183,7 @@ fun AllAppsScreen(
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                     modifier = Modifier.fillMaxSize()
                 ) {
-                    items(visibleApps, key = { it.packageName }) { app ->
+                    items(listApps, key = { it.packageName }) { app ->
                         val isHidden = app.packageName in state.hiddenApps
                         var bmp by remember(app.packageName, state.iconPackPackage) { mutableStateOf<ImageBitmap?>(null) }
                         LaunchedEffect(app.packageName, state.iconPackPackage) { bmp = iconLoader(app) }
@@ -222,12 +228,17 @@ fun AllAppsScreen(
                             .align(if (state.leftHanded) Alignment.BottomStart else Alignment.BottomEnd)
                             .fillMaxHeight(0.6f)
                             .width(26.dp)
-                            .pointerInput(letters, visibleApps) {
-                                detectVerticalDragGestures { change, _ ->
+                            .pointerInput(letters, listApps) {
+                                detectVerticalDragGestures(
+                                    onDragEnd = { activeAlphaBubble = null },
+                                    onDragCancel = { activeAlphaBubble = null }
+                                ) { change, _ ->
+                                    change.consume()
                                     val ratio = (change.position.y / size.height).coerceIn(0f, 0.999f)
                                     val idx = (ratio * letters.size).toInt().coerceIn(0, letters.lastIndex)
                                     val targetChar = letters[idx]
-                                    val appIdx = visibleApps.indexOfFirst { (it.label.firstOrNull()?.uppercaseChar() ?: '#') == targetChar }
+                                    activeAlphaBubble = targetChar
+                                    val appIdx = listApps.indexOfFirst { (it.label.firstOrNull()?.uppercaseChar() ?: '#') == targetChar }
                                     if (appIdx >= 0) {
                                         scope.launch { listState.scrollToItem(appIdx) }
                                     }
@@ -240,6 +251,27 @@ fun AllAppsScreen(
                                 .width(3.dp)
                                 .height(64.dp)
                                 .background(pal.orange.copy(alpha = 0.78f))
+                        )
+                    }
+                }
+
+                // Floating A-Z Bubble Indicator (matching #alpha-bubble in prototype)
+                activeAlphaBubble?.let { ch ->
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .align(Alignment.Center)
+                            .size(72.dp)
+                            .background(pal.navyDeep.copy(alpha = 0.94f), RoundedCornerShape(14.dp))
+                            .border(2.5.dp, pal.accent2, RoundedCornerShape(14.dp))
+                    ) {
+                        Text(
+                            text = ch.toString(),
+                            color = pal.accent2,
+                            fontFamily = pal.displayFont,
+                            fontWeight = FontWeight.Black,
+                            fontStyle = FontStyle.Italic,
+                            fontSize = 36.sp
                         )
                     }
                 }
@@ -482,8 +514,8 @@ fun AllAppsScreen(
 }
 
 private fun evalSimpleCalc(expr: String): String? {
-    if (expr.length < 3 || !expr.matches(Regex("^[0-9.+\-*/()\s]+$"))) return null
-    val m = Regex("^\s*(-?[0-9.]+)\s*([+\-*/])\s*(-?[0-9.]+)\s*$").matchEntire(expr) ?: return null
+    if (expr.length < 3 || !expr.matches(Regex("""^[0-9.+\-*/()\s]+$"""))) return null
+    val m = Regex("""^\s*(-?[0-9.]+)\s*([+\-*/])\s*(-?[0-9.]+)\s*$""").matchEntire(expr) ?: return null
     val a = m.groupValues[1].toDoubleOrNull() ?: return null
     val b = m.groupValues[3].toDoubleOrNull() ?: return null
     val res = when (m.groupValues[2]) {
@@ -493,5 +525,5 @@ private fun evalSimpleCalc(expr: String): String? {
         "/" -> if (b != 0.0) a / b else return null
         else -> return null
     }
-    return if (res % 1.0 == 0.0) res.toLong().toString() else String.format("%.2f", res)
+    return if (res % 1.0 == 0.0) res.toLong().toString() else String.format(Locale.US, "%.2f", res)
 }

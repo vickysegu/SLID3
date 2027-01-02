@@ -6,10 +6,12 @@ import android.app.ActivityOptions
 import android.appwidget.AppWidgetHost
 import android.appwidget.AppWidgetHostView
 import android.appwidget.AppWidgetManager
+import android.content.BroadcastReceiver
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Build
@@ -28,7 +30,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -88,6 +92,12 @@ class MainActivity : ComponentActivity() {
         runCatching { appWidgetHost.stopListening() }
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        homePressRef?.invoke()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -124,6 +134,59 @@ class MainActivity : ComponentActivity() {
             var notifListenerEnabled by remember { mutableStateOf(isNotifListenerEnabled(ctx)) }
             var customWidgetView by remember { mutableStateOf<AppWidgetHostView?>(null) }
             var pendingWidgetId by remember { mutableIntStateOf(-1) }
+            var pkgRefreshTick by remember { mutableIntStateOf(0) }
+
+            // Hoisted Cyber-Timer state (survives switching between Home, All Apps, Notif Hub, and Settings)
+            var timerSec by remember { mutableIntStateOf(state.timerDefaultSec) }
+            var timerTotal by remember { mutableIntStateOf(state.timerDefaultSec) }
+            var timerRunning by remember { mutableStateOf(false) }
+            var timerInitialized by remember { mutableStateOf(false) }
+
+            LaunchedEffect(state.timerDefaultSec) {
+                if (!timerInitialized) {
+                    timerSec = state.timerDefaultSec
+                    timerTotal = state.timerDefaultSec
+                    timerInitialized = true
+                }
+            }
+
+            LaunchedEffect(timerRunning) {
+                while (timerRunning && timerSec > 0) {
+                    delay(1000L)
+                    timerSec = (timerSec - 1).coerceAtLeast(0)
+                    if (timerSec == 0) {
+                        timerRunning = false
+                        sfx.confirm(state.soundOn)
+                        sfx.haptic(60L)
+                        Toast.makeText(ctx, "Cyber-Timer selesai!", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
+
+            // Live BroadcastReceiver for app installs / uninstalls / updates
+            DisposableEffect(ctx) {
+                val receiver = object : BroadcastReceiver() {
+                    override fun onReceive(context: Context?, intent: Intent?) {
+                        pkgRefreshTick++
+                    }
+                }
+                val filter = IntentFilter().apply {
+                    addAction(Intent.ACTION_PACKAGE_ADDED)
+                    addAction(Intent.ACTION_PACKAGE_REMOVED)
+                    addAction(Intent.ACTION_PACKAGE_CHANGED)
+                    addDataScheme("package")
+                }
+                runCatching {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        ctx.registerReceiver(receiver, filter, Context.RECEIVER_EXPORTED)
+                    } else {
+                        ctx.registerReceiver(receiver, filter)
+                    }
+                }
+                onDispose {
+                    runCatching { ctx.unregisterReceiver(receiver) }
+                }
+            }
 
             // Auto-pause ambient animations & refresh Notification permission on ON_RESUME
             var animationsActive by remember { mutableStateOf(true) }
@@ -150,6 +213,8 @@ class MainActivity : ComponentActivity() {
                         if (info != null) {
                             appWidgetHost.createView(ctx, state.customWidgetId, info).apply {
                                 setAppWidget(state.customWidgetId, info)
+                                @Suppress("DEPRECATION")
+                                updateAppWidgetSize(null, 320, 96, 360, 110)
                             }
                         } else null
                     }.getOrNull()
@@ -164,20 +229,32 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            // Fetch live Open-Meteo weather on start
+            // Wire Back & Hardware Home press handlers
             LaunchedEffect(Unit) {
                 backHandlerRef = {
                     when {
                         longPressedApp != null -> longPressedApp = null
                         settingsOpen -> settingsOpen = false
+                        searchOpen -> searchOpen = false
                         currentScreen != LauncherScreen.HOME -> currentScreen = LauncherScreen.HOME
                     }
                 }
-                installedPacks = withContext(Dispatchers.IO) { iconPackManager.discoverInstalledPacks() }
-                weatherInfo = WeatherRepository.fetchCurrentWeather()
+                homePressRef = {
+                    longPressedApp = null
+                    settingsOpen = false
+                    searchOpen = false
+                    currentScreen = LauncherScreen.HOME
+                }
             }
 
-            LaunchedEffect(state.categoryOverrides, state.iconPackPackage) {
+            // Live Open-Meteo weather fetch whenever city changes
+            LaunchedEffect(state.weatherCity) {
+                weatherInfo = WeatherRepository.fetchWeatherForCity(state.weatherCity)
+            }
+
+            // Reload installed apps & icon packs on change or package install/uninstall
+            LaunchedEffect(state.categoryOverrides, state.iconPackPackage, pkgRefreshTick) {
+                installedPacks = withContext(Dispatchers.IO) { iconPackManager.discoverInstalledPacks() }
                 appRepo.clearIconCacheIfPackChanged(state.iconPackPackage)
                 allApps = appRepo.loadInstalledApps(state.categoryOverrides)
             }
@@ -463,6 +540,7 @@ class MainActivity : ComponentActivity() {
                                 },
                                 onOpenHub = { sfx.confirm(state.soundOn); currentScreen = LauncherScreen.NOTIF_HUB },
                                 onOpenSearch = { sfx.confirm(state.soundOn); searchOpen = true; currentScreen = LauncherScreen.ALL_APPS },
+                                onOpenSettings = { sfx.confirm(state.soundOn); settingsOpen = true },
                                 onLaunchApp = ::launchApp,
                                 onLongPressApp = { sfx.haptic(12L); longPressedApp = it },
                                 onOpenNotif = ::openNotifItem,
@@ -472,12 +550,12 @@ class MainActivity : ComponentActivity() {
                                 onRefreshWeather = {
                                     sfx.tick(state.soundOn)
                                     scope.launch {
-                                        val fresh = WeatherRepository.fetchCurrentWeather()
+                                        val fresh = WeatherRepository.fetchWeatherForCity(state.weatherCity)
                                         weatherInfo = fresh
                                         val status = if (fresh.isLive) {
-                                            "${fresh.icon} ${fresh.tempC}°C · ${fresh.condition} (${fresh.humidity}%)"
+                                            "${fresh.cityName}: ${fresh.icon} ${fresh.tempC}°C · ${fresh.condition} (${fresh.humidity}%)"
                                         } else {
-                                            "Cuaca offline · ${fresh.tempC}°C"
+                                            "${fresh.cityName}: Cuaca offline · ${fresh.tempC}°C"
                                         }
                                         Toast.makeText(ctx, status, Toast.LENGTH_SHORT).show()
                                     }
@@ -506,13 +584,43 @@ class MainActivity : ComponentActivity() {
                                         mediaState = mediaCtrl.readCurrentTrack()
                                     }
                                 },
+                                onOpenMediaApp = {
+                                    if (mediaState.packageName.isNotBlank()) {
+                                        ctx.packageManager.getLaunchIntentForPackage(mediaState.packageName)?.let { intent ->
+                                            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                            runCatching { ctx.startActivity(intent) }
+                                        }
+                                    }
+                                },
+                                timerSec = timerSec,
+                                timerTotal = timerTotal,
+                                timerRunning = timerRunning,
+                                onTimerToggle = {
+                                    sfx.tick(state.soundOn)
+                                    if (timerSec <= 0) timerSec = timerTotal
+                                    timerRunning = !timerRunning
+                                },
+                                onTimerAdjust = { deltaSec ->
+                                    sfx.tick(state.soundOn)
+                                    timerSec = (timerSec + deltaSec).coerceIn(10, 10800)
+                                    timerTotal = maxOf(timerTotal, timerSec)
+                                },
+                                onTimerReset = {
+                                    sfx.back(state.soundOn)
+                                    timerRunning = false
+                                    timerSec = state.timerDefaultSec
+                                    timerTotal = state.timerDefaultSec
+                                },
+                                onTimerSetCustom = { newSec ->
+                                    sfx.confirm(state.soundOn)
+                                    timerRunning = false
+                                    timerSec = newSec
+                                    timerTotal = newSec
+                                    scope.launch { prefs.save(state.copy(timerDefaultSec = newSec)) }
+                                },
                                 onUpdateQuickNote = { newNote ->
                                     sfx.confirm(state.soundOn)
                                     scope.launch { prefs.save(state.copy(quickNote = newNote)) }
-                                },
-                                onUpdateTimerDefault = { newSec ->
-                                    sfx.confirm(state.soundOn)
-                                    scope.launch { prefs.save(state.copy(timerDefaultSec = newSec)) }
                                 },
                                 onPickCustomWidget = ::startPickCustomWidget,
                                 onRemoveCustomWidget = ::removeCustomWidget,
@@ -586,6 +694,16 @@ class MainActivity : ComponentActivity() {
                                         Toast.makeText(ctx, "Balasan terkirim ke ${item.sender}", Toast.LENGTH_SHORT).show()
                                     }
                                 },
+                                onTogglePinApp = { pkg ->
+                                    sfx.tick(state.soundOn)
+                                    val nextPins = if (pkg in state.pinnedNotifApps) state.pinnedNotifApps - pkg else state.pinnedNotifApps + pkg
+                                    scope.launch { prefs.save(state.copy(pinnedNotifApps = nextPins)) }
+                                },
+                                onMuteApp = { pkg ->
+                                    sfx.back(state.soundOn)
+                                    scope.launch { prefs.save(state.copy(mutedNotifApps = state.mutedNotifApps + pkg)) }
+                                    Toast.makeText(ctx, "Notif aplikasi dibisukan (bisa unmute di Pengaturan)", Toast.LENGTH_SHORT).show()
+                                },
                                 onClearAll = { Slid3NotificationListenerService.clearAll(); sfx.back(state.soundOn) },
                                 onOpenNotifListenerSettings = {
                                     runCatching { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
@@ -656,7 +774,7 @@ class MainActivity : ComponentActivity() {
                         }
                     }
 
-                    // 6) Long-Press App Context Modal
+                    // 6) Long-Press App Context Modal (Pin Home, Pindah Kategori, Sembunyikan, App Info)
                     longPressedApp?.let { app ->
                         val isFav = app.packageName in state.favorites
                         val isHidden = app.packageName in state.hiddenApps
@@ -682,6 +800,80 @@ class MainActivity : ComponentActivity() {
                                     val nextFavs = if (isFav) state.favorites - app.packageName else (listOf(app.packageName) + state.favorites).take(6)
                                     scope.launch { prefs.save(state.copy(favorites = nextFavs)) }
                                     longPressedApp = null
+                                }
+                                if (isFav && state.favorites.size > 1) {
+                                    val curIdx = state.favorites.indexOf(app.packageName)
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                                        Text(
+                                            text = "▲ NAIK",
+                                            color = Color.White,
+                                            fontWeight = FontWeight.Black,
+                                            fontSize = 11.sp,
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .background(pal.cobalt, RoundedCornerShape(4.dp))
+                                                .border(1.dp, Color.White.copy(alpha = 0.4f), RoundedCornerShape(4.dp))
+                                                .clickable {
+                                                    if (curIdx > 0) {
+                                                        val list = state.favorites.toMutableList()
+                                                        val item = list.removeAt(curIdx)
+                                                        list.add(curIdx - 1, item)
+                                                        scope.launch { prefs.save(state.copy(favorites = list)) }
+                                                    }
+                                                }
+                                                .padding(horizontal = 10.dp, vertical = 8.dp)
+                                        )
+                                        Text(
+                                            text = "▼ TURUN",
+                                            color = Color.White,
+                                            fontWeight = FontWeight.Black,
+                                            fontSize = 11.sp,
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .background(pal.cobalt, RoundedCornerShape(4.dp))
+                                                .border(1.dp, Color.White.copy(alpha = 0.4f), RoundedCornerShape(4.dp))
+                                                .clickable {
+                                                    if (curIdx in 0 until state.favorites.lastIndex) {
+                                                        val list = state.favorites.toMutableList()
+                                                        val item = list.removeAt(curIdx)
+                                                        list.add(curIdx + 1, item)
+                                                        scope.launch { prefs.save(state.copy(favorites = list)) }
+                                                    }
+                                                }
+                                                .padding(horizontal = 10.dp, vertical = 8.dp)
+                                        )
+                                    }
+                                }
+                                Text(
+                                    text = "PINDAH KATEGORI (SAAT INI: ${app.category}):",
+                                    color = pal.accent2,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 9.5.sp
+                                )
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
+                                ) {
+                                    state.customCategories.forEach { cat ->
+                                        val isCur = app.category == cat
+                                        Text(
+                                            text = cat,
+                                            color = if (isCur) pal.ink else Color.White,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 9.5.sp,
+                                            modifier = Modifier
+                                                .background(if (isCur) pal.accent2 else pal.navyDeep, RoundedCornerShape(4.dp))
+                                                .border(1.dp, if (isCur) pal.accent2 else Color.White.copy(alpha = 0.3f), RoundedCornerShape(4.dp))
+                                                .clickable {
+                                                    val nextOverrides = state.categoryOverrides.toMutableMap().apply {
+                                                        put(app.packageName, cat)
+                                                    }
+                                                    scope.launch { prefs.save(state.copy(categoryOverrides = nextOverrides)) }
+                                                    longPressedApp = null
+                                                }
+                                                .padding(horizontal = 8.dp, vertical = 5.dp)
+                                        )
+                                    }
                                 }
                                 ModalActionBtn(if (isHidden) "↺ TAMPILKAN APP" else "⊘ SEMBUNYIKAN APP", pal.cobalt) {
                                     val nextHidden = if (isHidden) state.hiddenApps - app.packageName else state.hiddenApps + app.packageName
@@ -718,6 +910,19 @@ class MainActivity : ComponentActivity() {
                                 cm.setPrimaryClip(ClipData.newPlainText("SLID3_Theme_JSON", json))
                                 Toast.makeText(ctx, "JSON Tema disalin ke Clipboard!", Toast.LENGTH_SHORT).show()
                             },
+                            onImportJson = {
+                                val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                val raw = cm.primaryClip?.getItemAt(0)?.coerceToText(ctx)?.toString().orEmpty()
+                                val imported = prefs.importFromJson(raw, state)
+                                if (imported != null) {
+                                    sfx.confirm(state.soundOn)
+                                    scope.launch { prefs.save(imported) }
+                                    Toast.makeText(ctx, "JSON Tema berhasil diimpor!", Toast.LENGTH_SHORT).show()
+                                } else {
+                                    sfx.back(state.soundOn)
+                                    Toast.makeText(ctx, "Clipboard tidak berisi JSON tema SLID3 yang valid", Toast.LENGTH_SHORT).show()
+                                }
+                            },
                             onResetDefaults = { scope.launch { prefs.save(LauncherStateData()) } },
                             onOpenViseguPortfolio = {
                                 runCatching {
@@ -740,6 +945,7 @@ class MainActivity : ComponentActivity() {
     companion object {
         private const val APPWIDGET_HOST_ID = 0x534C4944
         private var backHandlerRef: (() -> Unit)? = null
+        private var homePressRef: (() -> Unit)? = null
     }
 }
 

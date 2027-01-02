@@ -10,6 +10,7 @@ import androidx.compose.foundation.shape.GenericShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -142,6 +143,7 @@ fun Slid3SwooshBar(
     title: String = "menu",
     onOpenHub: () -> Unit,
     onOpenSearch: () -> Unit,
+    onOpenSettings: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val pal = LocalSlid3Palette.current
@@ -256,23 +258,46 @@ fun Slid3SwooshBar(
                 .padding(start = 104.dp, bottom = 7.dp)
         )
 
-        // Glossy Y2K [Search] button
-        Box(
-            contentAlignment = Alignment.Center,
+        // Glossy Y2K [Settings] + [Search] buttons
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
                 .align(Alignment.BottomEnd)
-                .padding(end = 14.dp, bottom = 6.dp)
-                .size(width = 34.dp, height = 28.dp)
-                .clip(RoundedCornerShape(8.dp))
-                .background(
-                    Brush.verticalGradient(
-                        listOf(pal.cobalt.copy(alpha = 0.95f), pal.navyDeep)
-                    )
-                )
-                .border(1.5.dp, Color.White.copy(alpha = 0.55f), RoundedCornerShape(8.dp))
-                .clickable(onClick = onOpenSearch)
+                .padding(end = 12.dp, bottom = 6.dp)
         ) {
-            Icon(Icons.Default.Search, contentDescription = "Cari", tint = Color.White, modifier = Modifier.size(16.dp))
+            if (onOpenSettings != null) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(width = 30.dp, height = 28.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(pal.cobalt.copy(alpha = 0.95f), pal.navyDeep)
+                            )
+                        )
+                        .border(1.5.dp, Color.White.copy(alpha = 0.50f), RoundedCornerShape(8.dp))
+                        .clickable(onClick = onOpenSettings)
+                ) {
+                    Icon(Icons.Default.Settings, contentDescription = "Pengaturan", tint = Color.White, modifier = Modifier.size(15.dp))
+                }
+            }
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .size(width = 34.dp, height = 28.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(pal.cobalt.copy(alpha = 0.95f), pal.navyDeep)
+                        )
+                    )
+                    .border(1.5.dp, Color.White.copy(alpha = 0.55f), RoundedCornerShape(8.dp))
+                    .clickable(onClick = onOpenSearch)
+            ) {
+                Icon(Icons.Default.Search, contentDescription = "Cari", tint = Color.White, modifier = Modifier.size(16.dp))
+            }
         }
     }
 }

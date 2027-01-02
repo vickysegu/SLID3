@@ -70,6 +70,7 @@ fun HomeScreen(
     onCycleStageWidget: (Int) -> Unit,
     onOpenHub: () -> Unit,
     onOpenSearch: () -> Unit,
+    onOpenSettings: () -> Unit,
     onLaunchApp: (AppEntry) -> Unit,
     onLongPressApp: (AppEntry) -> Unit,
     onOpenNotif: (NotifItem) -> Unit,
@@ -78,8 +79,15 @@ fun HomeScreen(
     onMediaPlayPause: () -> Unit,
     onMediaNext: () -> Unit,
     onMediaPrev: () -> Unit,
+    onOpenMediaApp: () -> Unit,
+    timerSec: Int,
+    timerTotal: Int,
+    timerRunning: Boolean,
+    onTimerToggle: () -> Unit,
+    onTimerAdjust: (Int) -> Unit,
+    onTimerReset: () -> Unit,
+    onTimerSetCustom: (Int) -> Unit,
     onUpdateQuickNote: (String) -> Unit,
-    onUpdateTimerDefault: (Int) -> Unit,
     onPickCustomWidget: () -> Unit,
     onRemoveCustomWidget: () -> Unit,
     onScrubTick: () -> Unit = {}
@@ -119,29 +127,13 @@ fun HomeScreen(
         activeAppIcon = if (activeApp != null) iconLoader(activeApp) else null
     }
 
-    // Configurable Cyber-Timer state
-    var timerSec by remember(state.timerDefaultSec) { mutableIntStateOf(state.timerDefaultSec) }
-    var timerTotal by remember(state.timerDefaultSec) { mutableIntStateOf(state.timerDefaultSec) }
-    var timerRunning by remember { mutableStateOf(false) }
+    // Dialog states for Cyber-Timer & Quick Note (timer countdown itself is hoisted in MainActivity)
     var showTimerDialog by remember { mutableStateOf(false) }
     var editTimerMin by remember { mutableIntStateOf(state.timerDefaultSec / 60) }
     var editTimerSec by remember { mutableIntStateOf(state.timerDefaultSec % 60) }
-
-    // Editable Quick Note modal state
     var showNoteDialog by remember { mutableStateOf(false) }
+    var showNowPlayingDialog by remember { mutableStateOf(false) }
     var noteDraft by remember { mutableStateOf(state.quickNote) }
-
-    LaunchedEffect(timerRunning) {
-        while (timerRunning && timerSec > 0) {
-            delay(1000L)
-            timerSec = (timerSec - 1).coerceAtLeast(0)
-            if (timerSec == 0) {
-                timerRunning = false
-                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                onScrubTick()
-            }
-        }
-    }
 
     // 3D Stage Flip Animation on card switch
     var flipTrigger by remember { mutableIntStateOf(0) }
@@ -200,7 +192,7 @@ fun HomeScreen(
                             var totalDx = 0f
                             detectHorizontalDragGestures(
                                 onDragStart = { totalDx = 0f },
-                                onHorizontalDrag = { _, dragAmount -> totalDx += dragAmount },
+                                onHorizontalDrag = { change, dragAmount -> change.consume(); totalDx += dragAmount },
                                 onDragEnd = {
                                     if (totalDx < -36f) {
                                         flipTrigger++
@@ -361,7 +353,7 @@ fun HomeScreen(
                                         )
                                     }
 
-                                    Column(modifier = Modifier.weight(1f)) {
+                                    Column(modifier = Modifier.weight(1f).clickable { showNowPlayingDialog = true }) {
                                         Row(
                                             verticalAlignment = Alignment.CenterVertically,
                                             horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -463,7 +455,7 @@ fun HomeScreen(
                                             )
                                             Text("·", color = Color.White.copy(alpha = 0.35f), fontSize = 11.sp)
                                             Text(
-                                                text = "${weather.condition} (${weather.humidity}%)",
+                                                text = "${weather.cityName} · ${weather.condition}",
                                                 color = Color.White.copy(alpha = 0.80f),
                                                 fontFamily = pal.displayFont,
                                                 fontWeight = FontWeight.SemiBold,
@@ -525,7 +517,7 @@ fun HomeScreen(
                                                 }
                                         ) {
                                             Text(
-                                                text = "%02d:%02d".format(mins, secs),
+                                                text = String.format(Locale.US, "%02d:%02d", mins, secs),
                                                 color = Color.White,
                                                 fontFamily = pal.displayFont,
                                                 fontWeight = FontWeight.Bold,
@@ -544,7 +536,7 @@ fun HomeScreen(
                                                 label = if (timerRunning) "⏸ JEDA" else "▶ MULAI",
                                                 bg = if (timerRunning) pal.orange else pal.accent2,
                                                 fg = pal.ink,
-                                                onClick = { timerRunning = !timerRunning }
+                                                onClick = onTimerToggle
                                             )
                                             StageMiniBtn("ATUR", pal.cobalt, Color.White) {
                                                 editTimerMin = timerSec / 60
@@ -552,17 +544,12 @@ fun HomeScreen(
                                                 showTimerDialog = true
                                             }
                                             StageMiniBtn("-1m", Color.White.copy(alpha = 0.14f), Color.White) {
-                                                timerSec = (timerSec - 60).coerceAtLeast(10)
+                                                onTimerAdjust(-60)
                                             }
                                             StageMiniBtn("+1m", Color.White.copy(alpha = 0.14f), Color.White) {
-                                                timerSec += 60
-                                                timerTotal = maxOf(timerTotal, timerSec)
+                                                onTimerAdjust(60)
                                             }
-                                            StageMiniBtn("↺", Color.White.copy(alpha = 0.14f), pal.accent2) {
-                                                timerRunning = false
-                                                timerSec = state.timerDefaultSec
-                                                timerTotal = state.timerDefaultSec
-                                            }
+                                            StageMiniBtn("↺", Color.White.copy(alpha = 0.14f), pal.accent2, onTimerReset)
                                         }
                                     }
                                     Box(
@@ -735,7 +722,8 @@ fun HomeScreen(
                     Slid3SwooshBar(
                         title = "menu",
                         onOpenHub = onOpenHub,
-                        onOpenSearch = onOpenSearch
+                        onOpenSearch = onOpenSearch,
+                        onOpenSettings = onOpenSettings
                     )
                 }
             }
@@ -979,7 +967,7 @@ fun HomeScreen(
                         letterSpacing = 1.2.sp
                     )
                     Text(
-                        text = "%02d:%02d".format(editTimerMin, editTimerSec),
+                        text = String.format(Locale.US, "%02d:%02d", editTimerMin, editTimerSec),
                         color = Color.White,
                         fontFamily = pal.displayFont,
                         fontWeight = FontWeight.Bold,
@@ -1010,10 +998,7 @@ fun HomeScreen(
                         Spacer(Modifier.width(8.dp))
                         StageMiniBtn("TERAPKAN", pal.accent2, pal.ink) {
                             val sec = (editTimerMin * 60 + editTimerSec).coerceAtLeast(10)
-                            timerRunning = false
-                            timerSec = sec
-                            timerTotal = sec
-                            onUpdateTimerDefault(sec)
+                            onTimerSetCustom(sec)
                             showTimerDialog = false
                         }
                     }
@@ -1078,6 +1063,120 @@ fun HomeScreen(
                             onUpdateQuickNote(noteDraft.trim())
                             showNoteDialog = false
                         }
+                    }
+                }
+            }
+        }
+
+        // ===== IN-APP MODAL: FULL NOW PLAYING MINIDISC =====
+        if (showNowPlayingDialog) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.78f))
+                    .clickable { showNowPlayingDialog = false }
+                    .padding(24.dp)
+            ) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(pal.modalBg, RoundedCornerShape(14.dp))
+                        .border(2.dp, pal.accent2, RoundedCornerShape(14.dp))
+                        .clickable(enabled = false) {}
+                        .padding(18.dp)
+                ) {
+                    Text(
+                        text = if (mediaState.isPlaying) "NOW PLAYING · MINIDISC" else "MINIDISC PLAYER",
+                        color = pal.accent2,
+                        fontFamily = pal.displayFont,
+                        fontWeight = FontWeight.Black,
+                        fontStyle = FontStyle.Italic,
+                        fontSize = 13.sp,
+                        letterSpacing = 1.4.sp
+                    )
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(116.dp)
+                            .graphicsLayer {
+                                rotationZ = if (animationsActive && mediaState.isPlaying) discAngle else 0f
+                            }
+                            .clip(CircleShape)
+                            .background(
+                                Brush.sweepGradient(
+                                    listOf(pal.cobalt, pal.navyDeep, pal.accent2.copy(alpha = 0.65f), pal.cobalt)
+                                )
+                            )
+                            .border(2.5.dp, pal.accent2, CircleShape)
+                    ) {
+                        if (mediaState.albumArt != null) {
+                            Image(
+                                bitmap = mediaState.albumArt,
+                                contentDescription = null,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize().clip(CircleShape)
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .size(24.dp)
+                                .clip(CircleShape)
+                                .background(pal.navyDeep)
+                                .border(2.dp, Color.White, CircleShape)
+                        )
+                    }
+                    Text(
+                        text = mediaState.title,
+                        color = Color.White,
+                        fontFamily = pal.displayFont,
+                        fontWeight = FontWeight.Bold,
+                        fontStyle = FontStyle.Italic,
+                        fontSize = 18.sp,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = mediaState.artist,
+                        color = Color.White.copy(alpha = 0.78f),
+                        fontSize = 12.5.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(6.dp)
+                            .clip(CircleShape)
+                            .background(Color.White.copy(alpha = 0.16f))
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth(mediaState.progressFraction.coerceIn(0.06f, 1f))
+                                .fillMaxHeight()
+                                .background(Brush.horizontalGradient(listOf(pal.accent2, pal.orange)))
+                        )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        StageMiniBtn("⏮ PREV", pal.surfaceCard, Color.White, onMediaPrev)
+                        StageMiniBtn(
+                            label = if (mediaState.isPlaying) "⏸ JEDA" else "▶ PUTAR",
+                            bg = if (mediaState.isPlaying) pal.orange else pal.accent2,
+                            fg = pal.ink,
+                            onClick = onMediaPlayPause
+                        )
+                        StageMiniBtn("NEXT ⏭", pal.surfaceCard, Color.White, onMediaNext)
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (mediaState.packageName.isNotBlank()) {
+                            StageMiniBtn("BUKA APP MUSIK ↗", pal.cobalt, Color.White) {
+                                showNowPlayingDialog = false
+                                onOpenMediaApp()
+                            }
+                        }
+                        StageMiniBtn("TUTUP", pal.navyDeep, Color.White) { showNowPlayingDialog = false }
                     }
                 }
             }

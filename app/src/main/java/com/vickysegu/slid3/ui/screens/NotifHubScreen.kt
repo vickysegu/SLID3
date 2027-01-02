@@ -44,6 +44,8 @@ fun NotifHubScreen(
     onOpenNotif: (NotifItem) -> Unit,
     onDismissNotif: (NotifItem) -> Unit,
     onSendQuickReply: (NotifItem, String) -> Unit,
+    onTogglePinApp: (String) -> Unit,
+    onMuteApp: (String) -> Unit,
     onClearAll: () -> Unit,
     onOpenNotifListenerSettings: () -> Unit,
     onOpenSettings: () -> Unit
@@ -201,12 +203,33 @@ fun NotifHubScreen(
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.weight(1f)
                                 )
-                                Text(
-                                    text = item.timeLabel,
-                                    color = Color.White.copy(alpha = 0.85f),
-                                    fontFamily = FontFamily.Monospace,
-                                    fontSize = 10.sp
-                                )
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    val isPinned = item.packageName in state.pinnedNotifApps
+                                    Text(
+                                        text = if (isPinned) "★" else "☆",
+                                        color = if (isPinned) pal.accent2 else Color.White.copy(alpha = 0.72f),
+                                        fontWeight = FontWeight.Black,
+                                        fontSize = 12.sp,
+                                        modifier = Modifier.clickable { onTogglePinApp(item.packageName) }.padding(horizontal = 2.dp)
+                                    )
+                                    Text(
+                                        text = "MUTE",
+                                        color = Color.White.copy(alpha = 0.80f),
+                                        fontFamily = FontFamily.Monospace,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 8.5.sp,
+                                        modifier = Modifier
+                                            .background(Color.Black.copy(alpha = 0.25f), RoundedCornerShape(3.dp))
+                                            .clickable { onMuteApp(item.packageName) }
+                                            .padding(horizontal = 4.dp, vertical = 1.dp)
+                                    )
+                                    Text(
+                                        text = item.timeLabel,
+                                        color = Color.White.copy(alpha = 0.85f),
+                                        fontFamily = FontFamily.Monospace,
+                                        fontSize = 10.sp
+                                    )
+                                }
                             }
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,

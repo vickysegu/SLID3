@@ -43,6 +43,7 @@ fun SettingsModal(
     onOpenNotifListenerSettings: () -> Unit,
     onOpenControlCenter: () -> Unit,
     onExportJson: () -> Unit,
+    onImportJson: () -> Unit,
     onResetDefaults: () -> Unit,
     onOpenViseguPortfolio: () -> Unit,
     onClose: () -> Unit
@@ -360,6 +361,44 @@ fun SettingsModal(
                             )
                         }
 
+                        SectionLabel("LOKASI CUACA LIVE (OPEN-METEO) ↘")
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            var cityDraft by remember(state.weatherCity) { mutableStateOf(state.weatherCity) }
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .background(pal.navyDeep, RoundedCornerShape(4.dp))
+                                    .border(1.dp, Color.White.copy(alpha = 0.35f), RoundedCornerShape(4.dp))
+                                    .padding(10.dp)
+                            ) {
+                                BasicTextField(
+                                    value = cityDraft,
+                                    onValueChange = { cityDraft = it },
+                                    singleLine = true,
+                                    textStyle = TextStyle(color = Color.White, fontSize = 12.sp),
+                                    cursorBrush = SolidColor(pal.accent2),
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+                            Text(
+                                text = "TERAPKAN",
+                                color = pal.ink,
+                                fontWeight = FontWeight.Black,
+                                fontSize = 10.sp,
+                                modifier = Modifier
+                                    .background(pal.accent2, RoundedCornerShape(4.dp))
+                                    .clickable {
+                                        val clean = cityDraft.trim().ifEmpty { "Padang" }
+                                        onUpdateState(state.copy(weatherCity = clean))
+                                    }
+                                    .padding(horizontal = 10.dp, vertical = 9.dp)
+                            )
+                        }
+
                         SectionLabel("APLIKASI TERSEMBUNYI (${state.hiddenApps.size}) ↘")
                         Column(
                             verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -397,6 +436,51 @@ fun SettingsModal(
                                     }
                                 }
                             }
+                        }
+
+                        SectionLabel("TAMBAH KATEGORI FOLDER ↘")
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            var newCatDraft by remember { mutableStateOf("") }
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .background(pal.navyDeep, RoundedCornerShape(4.dp))
+                                    .border(1.dp, Color.White.copy(alpha = 0.35f), RoundedCornerShape(4.dp))
+                                    .padding(10.dp)
+                            ) {
+                                BasicTextField(
+                                    value = newCatDraft,
+                                    onValueChange = { newCatDraft = it },
+                                    singleLine = true,
+                                    textStyle = TextStyle(color = Color.White, fontSize = 12.sp),
+                                    cursorBrush = SolidColor(pal.accent2),
+                                    modifier = Modifier.fillMaxWidth(),
+                                    decorationBox = { inner ->
+                                        if (newCatDraft.isEmpty()) Text("Nama kategori baru (mis. GAME)...", color = Color.White.copy(alpha = 0.45f), fontSize = 11.sp)
+                                        inner()
+                                    }
+                                )
+                            }
+                            Text(
+                                text = "+ TAMBAH",
+                                color = pal.ink,
+                                fontWeight = FontWeight.Black,
+                                fontSize = 10.sp,
+                                modifier = Modifier
+                                    .background(pal.accent2, RoundedCornerShape(4.dp))
+                                    .clickable {
+                                        val clean = newCatDraft.trim().uppercase()
+                                        if (clean.isNotEmpty() && clean !in state.customCategories) {
+                                            onUpdateState(state.copy(customCategories = state.customCategories + clean))
+                                            newCatDraft = ""
+                                        }
+                                    }
+                                    .padding(horizontal = 10.dp, vertical = 9.dp)
+                            )
                         }
 
                         SectionLabel("GRID & ERGONOMI ↘")
@@ -439,40 +523,84 @@ fun SettingsModal(
                         ActionRow("Default Home Launcher", "Setel SLID3 sebagai layar utama (ROLE_HOME)", "ATUR", onOpenHomeRoleSettings)
                         ActionRow("Akses Notifikasi & Media", "Aktifkan Notif Hub, Hub Peek, Balas Cepat & MiniDisc", "ATUR", onOpenNotifListenerSettings)
 
+                        if (state.mutedNotifApps.isNotEmpty()) {
+                            SectionLabel("NOTIF DIBISUKAN (${state.mutedNotifApps.size}) ↘")
+                            Column(
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background(pal.surfaceCard, RoundedCornerShape(6.dp))
+                                    .border(1.dp, Color.White.copy(alpha = 0.2f), RoundedCornerShape(6.dp))
+                                    .padding(10.dp)
+                            ) {
+                                state.mutedNotifApps.forEach { pkg ->
+                                    val appName = allApps.firstOrNull { it.packageName == pkg }?.label ?: pkg
+                                    Row(
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Text(appName, color = Color.White, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                                        Text(
+                                            text = "UNMUTE ↺",
+                                            color = pal.accent2,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 10.sp,
+                                            modifier = Modifier
+                                                .background(pal.navyDeep, RoundedCornerShape(4.dp))
+                                                .clickable { onUpdateState(state.copy(mutedNotifApps = state.mutedNotifApps - pkg)) }
+                                                .padding(horizontal = 8.dp, vertical = 4.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
                         SectionLabel("AUDIO & BACKUP ↘")
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
                             Text(
                                 text = if (state.soundOn) "SFX: ON" else "SFX: OFF",
                                 color = Color.White,
                                 fontWeight = FontWeight.Bold,
-                                fontSize = 11.sp,
+                                fontSize = 10.5.sp,
                                 modifier = Modifier
-                                    .weight(1f)
                                     .background(if (state.soundOn) Color(0xFF059669) else pal.surfaceCard, RoundedCornerShape(4.dp))
                                     .clickable { onUpdateState(state.copy(soundOn = !state.soundOn)) }
-                                    .padding(vertical = 9.dp, horizontal = 10.dp)
+                                    .padding(vertical = 9.dp, horizontal = 8.dp)
                             )
                             Text(
-                                text = "EXPORT JSON ↗",
+                                text = "EXPORT ↗",
                                 color = pal.cyan,
                                 fontWeight = FontWeight.Bold,
-                                fontSize = 11.sp,
+                                fontSize = 10.5.sp,
                                 modifier = Modifier
                                     .weight(1f)
                                     .background(pal.surfaceCard, RoundedCornerShape(4.dp))
                                     .border(1.dp, Color.White.copy(alpha = 0.3f), RoundedCornerShape(4.dp))
                                     .clickable(onClick = onExportJson)
-                                    .padding(vertical = 9.dp, horizontal = 10.dp)
+                                    .padding(vertical = 9.dp, horizontal = 8.dp)
                             )
                             Text(
-                                text = "RESET ✕",
+                                text = "IMPORT ↙",
+                                color = pal.accent2,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 10.5.sp,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .background(pal.surfaceCard, RoundedCornerShape(4.dp))
+                                    .border(1.dp, pal.accent2.copy(alpha = 0.45f), RoundedCornerShape(4.dp))
+                                    .clickable(onClick = onImportJson)
+                                    .padding(vertical = 9.dp, horizontal = 8.dp)
+                            )
+                            Text(
+                                text = "RESET",
                                 color = Color.White,
                                 fontWeight = FontWeight.Bold,
-                                fontSize = 11.sp,
+                                fontSize = 10.5.sp,
                                 modifier = Modifier
                                     .background(Color(0xFF991B1B), RoundedCornerShape(4.dp))
                                     .clickable(onClick = onResetDefaults)
-                                    .padding(vertical = 9.dp, horizontal = 10.dp)
+                                    .padding(vertical = 9.dp, horizontal = 8.dp)
                             )
                         }
 

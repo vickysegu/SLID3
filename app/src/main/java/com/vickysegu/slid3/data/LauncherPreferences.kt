@@ -40,6 +40,7 @@ class LauncherPreferences(private val context: Context) {
         val PINNED_NOTIF = stringPreferencesKey("pinned_notif_csv")
         val MUTED_NOTIF = stringPreferencesKey("muted_notif_csv")
         val CAT_OVERRIDES = stringPreferencesKey("cat_overrides_json")
+        val CUSTOM_CATS = stringPreferencesKey("custom_cats_csv")
         val ALLAPPS_MODE = stringPreferencesKey("allapps_mode")
         val GRID_COLS = intPreferencesKey("grid_cols")
         val LEFT_HAND = booleanPreferencesKey("left_handed")
@@ -48,10 +49,12 @@ class LauncherPreferences(private val context: Context) {
         val STAGE_WIDGETS = stringPreferencesKey("stage_widgets_csv")
         val TIMER_DEFAULT_SEC = intPreferencesKey("timer_default_sec")
         val CUSTOM_WIDGET_ID = intPreferencesKey("custom_widget_id")
+        val WEATHER_CITY = stringPreferencesKey("weather_city")
         val QUICK_NOTE = stringPreferencesKey("quick_note")
     }
 
     private val defaultStageWidgets = listOf("music", "clock", "timer", "notif", "note", "widget")
+    private val defaultCats = listOf("KOMUNIKASI", "MEDIA", "KREATIF", "PRODUKTIVITAS", "LAINNYA")
 
     val stateFlow: Flow<LauncherStateData> = context.slid3DataStore.data.map { p ->
         val parsedWidgets = csvToList(p[Keys.STAGE_WIDGETS]).ifEmpty { defaultStageWidgets }
@@ -78,6 +81,7 @@ class LauncherPreferences(private val context: Context) {
             pinnedNotifApps = csvToList(p[Keys.PINNED_NOTIF]).toSet(),
             mutedNotifApps = csvToList(p[Keys.MUTED_NOTIF]).toSet(),
             categoryOverrides = jsonToMap(p[Keys.CAT_OVERRIDES]),
+            customCategories = csvToList(p[Keys.CUSTOM_CATS]).ifEmpty { defaultCats },
             allAppsMode = runCatching { AllAppsMode.valueOf(p[Keys.ALLAPPS_MODE] ?: "LIST") }.getOrDefault(AllAppsMode.LIST),
             gridCols = (p[Keys.GRID_COLS] ?: 4).coerceIn(3, 5),
             leftHanded = p[Keys.LEFT_HAND] ?: false,
@@ -86,6 +90,7 @@ class LauncherPreferences(private val context: Context) {
             stageWidgets = parsedWidgets,
             timerDefaultSec = (p[Keys.TIMER_DEFAULT_SEC] ?: 300).coerceIn(10, 10800),
             customWidgetId = p[Keys.CUSTOM_WIDGET_ID] ?: -1,
+            weatherCity = p[Keys.WEATHER_CITY]?.takeIf { it.isNotBlank() } ?: "Padang",
             quickNote = p[Keys.QUICK_NOTE] ?: "SLID3 · Kinetic Android Launcher"
         )
     }
@@ -114,6 +119,7 @@ class LauncherPreferences(private val context: Context) {
             p[Keys.PINNED_NOTIF] = data.pinnedNotifApps.joinToString(",")
             p[Keys.MUTED_NOTIF] = data.mutedNotifApps.joinToString(",")
             p[Keys.CAT_OVERRIDES] = JSONObject(data.categoryOverrides).toString()
+            p[Keys.CUSTOM_CATS] = data.customCategories.ifEmpty { defaultCats }.joinToString(",")
             p[Keys.ALLAPPS_MODE] = data.allAppsMode.name
             p[Keys.GRID_COLS] = data.gridCols
             p[Keys.LEFT_HAND] = data.leftHanded
@@ -122,6 +128,7 @@ class LauncherPreferences(private val context: Context) {
             p[Keys.STAGE_WIDGETS] = data.stageWidgets.ifEmpty { defaultStageWidgets }.joinToString(",")
             p[Keys.TIMER_DEFAULT_SEC] = data.timerDefaultSec.coerceIn(10, 10800)
             p[Keys.CUSTOM_WIDGET_ID] = data.customWidgetId
+            p[Keys.WEATHER_CITY] = data.weatherCity.ifBlank { "Padang" }
             p[Keys.QUICK_NOTE] = data.quickNote
         }
     }
@@ -142,6 +149,7 @@ class LauncherPreferences(private val context: Context) {
         put("gridCols", data.gridCols)
         put("leftHanded", data.leftHanded)
         put("timerDefaultSec", data.timerDefaultSec)
+        put("weatherCity", data.weatherCity)
         put("quickNote", data.quickNote)
         put("stageWidgets", JSONArray(data.stageWidgets))
         put("favorites", JSONArray(data.favorites))
@@ -162,6 +170,7 @@ class LauncherPreferences(private val context: Context) {
             gridCols = o.optInt("gridCols", current.gridCols).coerceIn(3, 5),
             leftHanded = o.optBoolean("leftHanded", current.leftHanded),
             timerDefaultSec = o.optInt("timerDefaultSec", current.timerDefaultSec).coerceIn(10, 10800),
+            weatherCity = o.optString("weatherCity", current.weatherCity).ifBlank { "Padang" },
             quickNote = o.optString("quickNote", current.quickNote)
         )
     }.getOrNull()
