@@ -1,0 +1,2 @@
+-keep class com.vickysegu.slid3.model.** { *; }
+-keep class com.vickysegu.slid3.service.** { *; }

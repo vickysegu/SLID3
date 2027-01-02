@@ -1,0 +1,164 @@
+package com.vickysegu.slid3.data
+
+import android.content.Context
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.floatPreferencesKey
+import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
+import com.vickysegu.slid3.model.*
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+import org.json.JSONArray
+import org.json.JSONObject
+
+private val Context.slid3DataStore by preferencesDataStore(name = "slid3_launcher_v1")
+
+class LauncherPreferences(private val context: Context) {
+    private object Keys {
+        val PRESET = stringPreferencesKey("preset_id")
+        val COBALT = longPreferencesKey("cobalt_hex")
+        val ORANGE = longPreferencesKey("orange_hex")
+        val NAVY = longPreferencesKey("navy_hex")
+        val SCANLINE = floatPreferencesKey("scanline_alpha")
+        val SHADOW = floatPreferencesKey("hard_shadow_dp")
+        val RADIUS = floatPreferencesKey("corner_radius_dp")
+        val BG_MODE = stringPreferencesKey("bg_mode")
+        val ICON_STYLE = stringPreferencesKey("icon_style")
+        val FONT_MODE = stringPreferencesKey("font_mode")
+        val ICON_PACK = stringPreferencesKey("icon_pack")
+        val WALL_URI = stringPreferencesKey("wall_uri")
+        val WALL_MODE = stringPreferencesKey("wall_mode")
+        val WALL_DIM = floatPreferencesKey("wall_dim")
+        val FAVORITES = stringPreferencesKey("favorites_csv")
+        val HIDDEN = stringPreferencesKey("hidden_csv")
+        val RECENTS = stringPreferencesKey("recents_csv")
+        val RECENT_COLLAPSED = booleanPreferencesKey("recent_collapsed")
+        val PINNED_NOTIF = stringPreferencesKey("pinned_notif_csv")
+        val MUTED_NOTIF = stringPreferencesKey("muted_notif_csv")
+        val CAT_OVERRIDES = stringPreferencesKey("cat_overrides_json")
+        val ALLAPPS_MODE = stringPreferencesKey("allapps_mode")
+        val GRID_COLS = intPreferencesKey("grid_cols")
+        val LEFT_HAND = booleanPreferencesKey("left_handed")
+        val SOUND_ON = booleanPreferencesKey("sound_on")
+        val STAGE_IDX = intPreferencesKey("stage_idx")
+        val QUICK_NOTE = stringPreferencesKey("quick_note")
+    }
+
+    val stateFlow: Flow<LauncherStateData> = context.slid3DataStore.data.map { p ->
+        LauncherStateData(
+            presetId = p[Keys.PRESET] ?: "slid3_vector",
+            cobaltHex = p[Keys.COBALT] ?: 0xFF2E53A8,
+            orangeHex = p[Keys.ORANGE] ?: 0xFFE86A28,
+            navyHex = p[Keys.NAVY] ?: 0xFF151A48,
+            scanlineAlpha = p[Keys.SCANLINE] ?: 0.08f,
+            hardShadowDp = p[Keys.SHADOW] ?: 4f,
+            cornerRadiusDp = p[Keys.RADIUS] ?: 6f,
+            bgMode = runCatching { BgStyleMode.valueOf(p[Keys.BG_MODE] ?: "GRID") }.getOrDefault(BgStyleMode.GRID),
+            iconStyle = runCatching { IconStyleMode.valueOf(p[Keys.ICON_STYLE] ?: "ORIGINAL") }.getOrDefault(IconStyleMode.ORIGINAL),
+            fontMode = runCatching { FontStyleMode.valueOf(p[Keys.FONT_MODE] ?: "Y2K") }.getOrDefault(FontStyleMode.Y2K),
+            iconPackPackage = p[Keys.ICON_PACK] ?: "",
+            wallpaperUri = p[Keys.WALL_URI] ?: "",
+            wallpaperMode = runCatching { WallpaperMode.valueOf(p[Keys.WALL_MODE] ?: "DUOTONE") }.getOrDefault(WallpaperMode.DUOTONE),
+            wallpaperDim = p[Keys.WALL_DIM] ?: 0.45f,
+            favorites = csvToList(p[Keys.FAVORITES]),
+            hiddenApps = csvToList(p[Keys.HIDDEN]).toSet(),
+            recentApps = csvToList(p[Keys.RECENTS]),
+            recentCollapsed = p[Keys.RECENT_COLLAPSED] ?: false,
+            pinnedNotifApps = csvToList(p[Keys.PINNED_NOTIF]).toSet(),
+            mutedNotifApps = csvToList(p[Keys.MUTED_NOTIF]).toSet(),
+            categoryOverrides = jsonToMap(p[Keys.CAT_OVERRIDES]),
+            allAppsMode = runCatching { AllAppsMode.valueOf(p[Keys.ALLAPPS_MODE] ?: "LIST") }.getOrDefault(AllAppsMode.LIST),
+            gridCols = (p[Keys.GRID_COLS] ?: 4).coerceIn(3, 5),
+            leftHanded = p[Keys.LEFT_HAND] ?: false,
+            soundOn = p[Keys.SOUND_ON] ?: true,
+            stageWidgetIndex = p[Keys.STAGE_IDX] ?: 0,
+            quickNote = p[Keys.QUICK_NOTE] ?: "SLID3 · Pure Flat Y2K"
+        )
+    }
+
+    suspend fun save(data: LauncherStateData) {
+        context.slid3DataStore.edit { p ->
+            p[Keys.PRESET] = data.presetId
+            p[Keys.COBALT] = data.cobaltHex
+            p[Keys.ORANGE] = data.orangeHex
+            p[Keys.NAVY] = data.navyHex
+            p[Keys.SCANLINE] = data.scanlineAlpha
+            p[Keys.SHADOW] = data.hardShadowDp
+            p[Keys.RADIUS] = data.cornerRadiusDp
+            p[Keys.BG_MODE] = data.bgMode.name
+            p[Keys.ICON_STYLE] = data.iconStyle.name
+            p[Keys.FONT_MODE] = data.fontMode.name
+            p[Keys.ICON_PACK] = data.iconPackPackage
+            p[Keys.WALL_URI] = data.wallpaperUri
+            p[Keys.WALL_MODE] = data.wallpaperMode.name
+            p[Keys.WALL_DIM] = data.wallpaperDim
+            p[Keys.FAVORITES] = data.favorites.joinToString(",")
+            p[Keys.HIDDEN] = data.hiddenApps.joinToString(",")
+            p[Keys.RECENTS] = data.recentApps.take(8).joinToString(",")
+            p[Keys.RECENT_COLLAPSED] = data.recentCollapsed
+            p[Keys.PINNED_NOTIF] = data.pinnedNotifApps.joinToString(",")
+            p[Keys.MUTED_NOTIF] = data.mutedNotifApps.joinToString(",")
+            p[Keys.CAT_OVERRIDES] = JSONObject(data.categoryOverrides).toString()
+            p[Keys.ALLAPPS_MODE] = data.allAppsMode.name
+            p[Keys.GRID_COLS] = data.gridCols
+            p[Keys.LEFT_HAND] = data.leftHanded
+            p[Keys.SOUND_ON] = data.soundOn
+            p[Keys.STAGE_IDX] = data.stageWidgetIndex
+            p[Keys.QUICK_NOTE] = data.quickNote
+        }
+    }
+
+    fun exportToJson(data: LauncherStateData): String = JSONObject().apply {
+        put("presetId", data.presetId)
+        put("cobaltHex", data.cobaltHex)
+        put("orangeHex", data.orangeHex)
+        put("navyHex", data.navyHex)
+        put("scanlineAlpha", data.scanlineAlpha)
+        put("hardShadowDp", data.hardShadowDp)
+        put("cornerRadiusDp", data.cornerRadiusDp)
+        put("bgMode", data.bgMode.name)
+        put("iconStyle", data.iconStyle.name)
+        put("fontMode", data.fontMode.name)
+        put("iconPackPackage", data.iconPackPackage)
+        put("gridCols", data.gridCols)
+        put("leftHanded", data.leftHanded)
+        put("quickNote", data.quickNote)
+        put("favorites", JSONArray(data.favorites))
+        put("hiddenApps", JSONArray(data.hiddenApps.toList()))
+    }.toString(2)
+
+    fun importFromJson(raw: String, current: LauncherStateData): LauncherStateData? = runCatching {
+        val o = JSONObject(raw)
+        current.copy(
+            presetId = o.optString("presetId", current.presetId),
+            cobaltHex = o.optLong("cobaltHex", current.cobaltHex),
+            orangeHex = o.optLong("orangeHex", current.orangeHex),
+            navyHex = o.optLong("navyHex", current.navyHex),
+            scanlineAlpha = o.optDouble("scanlineAlpha", current.scanlineAlpha.toDouble()).toFloat(),
+            hardShadowDp = o.optDouble("hardShadowDp", current.hardShadowDp.toDouble()).toFloat(),
+            cornerRadiusDp = o.optDouble("cornerRadiusDp", current.cornerRadiusDp.toDouble()).toFloat(),
+            gridCols = o.optInt("gridCols", current.gridCols).coerceIn(3, 5),
+            leftHanded = o.optBoolean("leftHanded", current.leftHanded),
+            quickNote = o.optString("quickNote", current.quickNote)
+        )
+    }.getOrNull()
+
+    private fun csvToList(csv: String?): List<String> =
+        csv?.split(",")?.map { it.trim() }?.filter { it.isNotEmpty() } ?: emptyList()
+
+    private fun jsonToMap(raw: String?): Map<String, String> = runCatching {
+        if (raw.isNullOrBlank()) return emptyMap()
+        val obj = JSONObject(raw)
+        val out = LinkedHashMap<String, String>()
+        val keys = obj.keys()
+        while (keys.hasNext()) {
+            val k = keys.next()
+            out[k] = obj.optString(k)
+        }
+        out
+    }.getOrDefault(emptyMap())
+}
