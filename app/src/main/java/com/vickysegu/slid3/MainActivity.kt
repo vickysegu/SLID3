@@ -81,6 +81,8 @@ class MainActivity : ComponentActivity() {
     private lateinit var sfx: Slid3SfxEngine
     private lateinit var appWidgetManager: AppWidgetManager
     private lateinit var appWidgetHost: AppWidgetHost
+    private var backHandlerRef: (() -> Unit)? = null
+    private var homePressRef: (() -> Unit)? = null
 
     override fun onStart() {
         super.onStart()
@@ -944,8 +946,6 @@ class MainActivity : ComponentActivity() {
 
     companion object {
         private const val APPWIDGET_HOST_ID = 0x534C4944
-        private var backHandlerRef: (() -> Unit)? = null
-        private var homePressRef: (() -> Unit)? = null
     }
 }
 
